@@ -14,7 +14,7 @@ export function createServer(): McpServer {
 
     const server = new McpServer({
         name: "redmine-mcp",
-        version: "0.5.0",
+        version: "0.6.0",
     });
 
     registerAllTools(server, redmineClient, config);

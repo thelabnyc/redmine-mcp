@@ -1,3 +1,13 @@
+## v0.6.0 (2026-12-15)
+
+### BREAKING CHANGE
+
+- redmine-mcp now needs Node 26.
+
+### Feat
+
+- move to Node 26 (#39179)
+
 ## v0.5.0 (2026-06-16)
 
 ### Feat
