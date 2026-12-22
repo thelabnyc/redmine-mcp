@@ -260,7 +260,7 @@ export function registerUpdateIssueTool(
                 updateData.tags = merged?.tags;
 
                 // Update the issue
-                await redmineClient.saveIssue(numericId, updateData);
+                await redmineClient.updateIssue(numericId, updateData);
 
                 let updatedIssue: GetIssueResult | undefined = undefined;
                 let issueError: string | undefined = undefined;

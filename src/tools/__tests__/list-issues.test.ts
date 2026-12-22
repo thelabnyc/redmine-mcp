@@ -246,6 +246,7 @@ describe("list-issues tool", () => {
 
     it.each([
         { issueIds: [123] },
+        { issueIds: [] },
         { trackerId: 1 },
         { statusId: "open" },
         { assignedToId: "me" },
@@ -274,7 +275,7 @@ describe("list-issues tool", () => {
         }
     });
 
-    it("combines a saved query with a project, sorting, paging, and includes", async () => {
+    it("combines a saved query with a project, sorting, paging, includes, and empty customFields", async () => {
         mockFetch.mockResolvedValueOnce({
             ok: true,
             status: 200,
@@ -290,6 +291,7 @@ describe("list-issues tool", () => {
                 arguments: {
                     queryId: 12,
                     projectId: "project-alpha",
+                    customFields: [],
                     includeAttachments: true,
                     includeRelations: true,
                     sort: "updated_on:desc",

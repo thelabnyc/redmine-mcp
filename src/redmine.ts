@@ -202,9 +202,9 @@ export interface RedmineRelation {
     delay?: number | null;
 }
 
-/** Tag from the redmine_tagging plugin. `id` holds the tag's name. */
 const redmineTagListSchema = z.array(z.object({ id: z.string() }));
 
+/** Tag from the redmine_tagging plugin. `id` holds the tag's name. */
 export type RedmineTag = z.infer<typeof redmineTagListSchema>[number];
 
 export const TAGS_UNAVAILABLE_MESSAGE =
@@ -1094,7 +1094,7 @@ export class RedmineClient {
      * Write issue fields without reading the issue back, so callers can tell a
      * failed write from a failed read.
      */
-    async saveIssue(issueId: number, data: UpdateIssueData): Promise<void> {
+    async updateIssue(issueId: number, data: UpdateIssueData): Promise<void> {
         const url = `${this.config.redmineUrl}/issues/${issueId}.json`;
 
         const response = await fetch(url, {
@@ -1113,15 +1113,6 @@ export class RedmineClient {
                 `Failed to update issue ${issueId}: ${response.status} ${response.statusText}${errorDetails}`,
             );
         }
-    }
-
-    async updateIssue(
-        issueId: number,
-        data: UpdateIssueData,
-    ): Promise<GetIssueResult> {
-        await this.saveIssue(issueId, data);
-        // Redmine PUT returns empty body on success, so fetch the updated issue
-        return this.getIssue(issueId);
     }
 
     async createTimeEntry(
@@ -1541,7 +1532,13 @@ export class RedmineClient {
         options: ListIssuesOptions = {},
     ): Promise<ListIssuesResult> {
         if (options.queryId !== undefined) {
-            const ignoredFilters = Object.entries(options)
+            const ignoredFilters = Object.entries({
+                ...options,
+                // An empty list adds no filter
+                customFields: options.customFields?.length
+                    ? options.customFields
+                    : undefined,
+            })
                 .filter(([, value]) => value !== undefined)
                 .map(([name]) => name)
                 .filter((name) => !optionsAllowedWithQuery.has(name));
