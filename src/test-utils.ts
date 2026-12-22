@@ -178,19 +178,16 @@ export function parseMembershipsResult(result: ToolResult): {
     };
 }
 
-export function parseUpdateResult(result: ToolResult): {
-    issue: RedmineIssue;
+export interface UpdateIssueResult {
+    issue?: RedmineIssue;
+    issue_error?: string;
     journalPagination?: GetIssueResult["journalPagination"];
     time_entry?: RedmineTimeEntry;
     time_entry_error?: string;
-} {
-    const text = getTextContent(result);
-    return JSON.parse(text) as {
-        issue: RedmineIssue;
-        journalPagination?: GetIssueResult["journalPagination"];
-        time_entry?: RedmineTimeEntry;
-        time_entry_error?: string;
-    };
+}
+
+export function parseUpdateResult(result: ToolResult): UpdateIssueResult {
+    return JSON.parse(getTextContent(result)) as UpdateIssueResult;
 }
 
 export function parseIssueStatusesResult(

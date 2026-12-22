@@ -415,6 +415,11 @@ describe("update-issue tool", () => {
             // Verify response includes both
             expect(result.isError).toBeFalsy();
             const data = parseUpdateResult(result);
+            expect(Object.keys(data)).toEqual([
+                "issue",
+                "journalPagination",
+                "time_entry",
+            ]);
             expect(data.issue).toBeDefined();
             expect(data.time_entry).toBeDefined();
             expect(data.time_entry?.hours).toBe(1.5);
@@ -706,6 +711,67 @@ describe("update-issue tool", () => {
             await cleanup();
         }
     });
+
+    it.each([
+        {
+            name: "an error status",
+            readback: {
+                ok: false,
+                status: 503,
+                statusText: "Service Unavailable",
+            },
+            reason: "503",
+        },
+        {
+            name: "a body that is not JSON",
+            readback: {
+                ok: true,
+                status: 200,
+                json: () => Promise.reject(new Error("Unexpected token")),
+            },
+            reason: "Unexpected token",
+        },
+    ])(
+        "reports the write and logs time when the re-read returns $name",
+        async ({ readback, reason }) => {
+            mockFetch
+                .mockResolvedValueOnce({
+                    ok: true,
+                    status: 200,
+                    json: () => Promise.resolve({}),
+                })
+                .mockResolvedValueOnce(readback)
+                .mockResolvedValueOnce({
+                    ok: true,
+                    status: 201,
+                    json: () => Promise.resolve(sampleTimeEntryResponse),
+                });
+
+            const { client, cleanup } = await createTestClientServer();
+
+            try {
+                const result = (await client.callTool({
+                    name: "update-issue",
+                    arguments: {
+                        issueId: "12345",
+                        notes: "Test note",
+                        logHours: 1.5,
+                        logActivityId: 2,
+                    },
+                })) as ToolResult;
+
+                expect(result.isError).toBeFalsy();
+                const data = parseUpdateResult(result);
+                expect(data.issue).toBeUndefined();
+                expect(data.issue_error).toContain("The issue was updated");
+                expect(data.issue_error).toContain(reason);
+                expect(data.time_entry?.hours).toBe(1.5);
+                expect(mockFetch).toHaveBeenCalledTimes(3);
+            } finally {
+                await cleanup();
+            }
+        },
+    );
 
     it("returns error for invalid issue ID format", async () => {
         const { client, cleanup } = await createTestClientServer();

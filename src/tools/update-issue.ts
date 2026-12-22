@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import {
+    type GetIssueResult,
     type RedmineClient,
     TAGS_UNAVAILABLE_MESSAGE,
     type UpdateIssueData,
@@ -229,10 +230,17 @@ export function registerUpdateIssueTool(
                 }
 
                 // Update the issue
-                const updatedIssue = await redmineClient.updateIssue(
-                    numericId,
-                    updateData,
-                );
+                await redmineClient.saveIssue(numericId, updateData);
+
+                let updatedIssue: GetIssueResult | undefined = undefined;
+                let issueError: string | undefined = undefined;
+                try {
+                    updatedIssue = await redmineClient.getIssue(numericId);
+                } catch (error) {
+                    const message =
+                        error instanceof Error ? error.message : String(error);
+                    issueError = `The issue was updated, so do not repeat the update. Reading it back failed, so its saved values could not be checked: ${message}`;
+                }
 
                 // Handle time logging if requested
                 let timeEntry = undefined;
@@ -274,9 +282,12 @@ export function registerUpdateIssueTool(
 
                 // Build response
                 const response: Record<string, unknown> = {
-                    issue: updatedIssue.issue,
-                    journalPagination: updatedIssue.journalPagination,
+                    issue: updatedIssue?.issue,
+                    journalPagination: updatedIssue?.journalPagination,
                 };
+                if (issueError) {
+                    response.issue_error = issueError;
+                }
                 if (timeEntry) {
                     response.time_entry = timeEntry;
                 }

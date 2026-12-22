@@ -1079,10 +1079,11 @@ export class RedmineClient {
         };
     }
 
-    async updateIssue(
-        issueId: number,
-        data: UpdateIssueData,
-    ): Promise<GetIssueResult> {
+    /**
+     * Write issue fields without reading the issue back, so callers can tell a
+     * failed write from a failed read.
+     */
+    async saveIssue(issueId: number, data: UpdateIssueData): Promise<void> {
         const url = `${this.config.redmineUrl}/issues/${issueId}.json`;
 
         const response = await fetch(url, {
@@ -1101,7 +1102,13 @@ export class RedmineClient {
                 `Failed to update issue ${issueId}: ${response.status} ${response.statusText}${errorDetails}`,
             );
         }
+    }
 
+    async updateIssue(
+        issueId: number,
+        data: UpdateIssueData,
+    ): Promise<GetIssueResult> {
+        await this.saveIssue(issueId, data);
         // Redmine PUT returns empty body on success, so fetch the updated issue
         return this.getIssue(issueId);
     }
