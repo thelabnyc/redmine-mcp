@@ -10,8 +10,8 @@ export interface Config {
 }
 
 export function getConfig(): Config {
-    const redmineUrl = process.env.REDMINE_URL;
-    const redmineApiKey = process.env.REDMINE_API_KEY;
+    const redmineUrl = process.env.REDMINE_URL?.trim();
+    const redmineApiKey = process.env.REDMINE_API_KEY?.trim();
     const fileRoot = process.env.REDMINE_MCP_FILE_ROOT ?? process.cwd();
     const maxUploadBytesRaw = process.env.REDMINE_MCP_MAX_UPLOAD_BYTES;
 

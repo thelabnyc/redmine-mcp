@@ -9,7 +9,11 @@ import {
     matchedDataSchema,
     updatedDataSchema,
 } from "../check.js";
-import { type IssueFilter, issueFilterSchema } from "../filter.js";
+import {
+    type IssueFilter,
+    issueFilterSchema,
+    updatedFilterSchema,
+} from "../filter.js";
 import { CLOSED, FakeRedmine, OPEN, REVIEW, at } from "./fake-redmine.js";
 
 let redmine: FakeRedmine;
@@ -236,6 +240,31 @@ describe("issue.matched", () => {
         expect(next.eventIds).toEqual([`2:${at(10)}`]);
     });
 
+    it("notices a ticket leave that entered between the probe and the list", async () => {
+        redmine.add(1, 0, { status: REVIEW });
+        redmine.add(2, 0);
+        const start = await page(checkMatched, review, null);
+
+        redmine.update(1, 10);
+        redmine.onRequest = (url) => {
+            if (url.searchParams.get("limit") === "100") {
+                redmine.update(2, 20, { status: REVIEW });
+            }
+            return undefined;
+        };
+        const entered = await page(checkMatched, review, start.cursor);
+        expect(entered.events).toHaveLength(1);
+
+        redmine.onRequest = () => undefined;
+        redmine.update(2, 30, { status: OPEN });
+        const left = await page(checkMatched, review, entered.cursor);
+        redmine.update(2, 40, { status: REVIEW });
+        const back = await page(checkMatched, review, left.cursor);
+        expect(back.events.map(({ eventId }) => eventId)).toEqual([
+            `2:${at(40)}`,
+        ]);
+    });
+
     it("pages through a backlog, adding tickets to the cursor as it returns them", async () => {
         for (let id = 1; id <= 250; id += 1) {
             redmine.add(id, 0);
@@ -255,45 +284,43 @@ describe("issue.matched", () => {
         expect(new Set(rest.eventIds).size).toBe(150);
     });
 
-    it("misses nothing when a ticket leaves between two pages", async () => {
-        for (let id = 1; id <= 150; id += 1) {
-            redmine.add(id, 0);
-        }
-        redmine.onRequest = (url) => {
-            if (url.searchParams.get("offset") === "100") {
-                redmine.issues.delete(1);
+    it.each([
+        ["leaves", () => redmine.issues.delete(150)],
+        ["moves to the front", () => redmine.update(1, 10)],
+    ])(
+        "asks for another check when a ticket %s between two pages",
+        async (_name, change) => {
+            for (let id = 1; id <= 150; id += 1) {
+                redmine.add(id, 0);
             }
-            return undefined;
-        };
+            redmine.onRequest = (url) => {
+                if (url.searchParams.get("offset") === "100") {
+                    change();
+                }
+                return undefined;
+            };
 
-        const { eventIds } = await drain(
-            checkMatched,
-            {},
-            REPORT_CURRENT_MATCHES,
-        );
+            expect(
+                await checkMatched(
+                    { client: redmine.client },
+                    {},
+                    REPORT_CURRENT_MATCHES,
+                ),
+            ).toMatchObject({
+                success: false,
+                error: { kind: "unavailable" },
+            });
+            expect(redmine.requests).toHaveLength(2);
 
-        expect(eventIds).toContain(`101:${at(0)}`);
-        expect(eventIds).toHaveLength(149);
-    });
-
-    it("gives up for now when the list never holds still", async () => {
-        for (let id = 1; id <= 150; id += 1) {
-            redmine.add(id, 0);
-        }
-        redmine.onRequest = (url) => {
-            if (url.searchParams.get("offset") === "100") {
-                redmine.issues.delete(Math.min(...redmine.issues.keys()));
-            }
-            return undefined;
-        };
-
-        const result = await checkMatched({ client: redmine.client }, {}, null);
-
-        expect(result).toMatchObject({
-            success: false,
-            error: { kind: "unavailable" },
-        });
-    });
+            redmine.onRequest = () => undefined;
+            const { eventIds } = await drain(
+                checkMatched,
+                {},
+                REPORT_CURRENT_MATCHES,
+            );
+            expect(eventIds).toHaveLength(redmine.issues.size);
+        },
+    );
 
     it("accepts 500 tickets and refuses 501", async () => {
         for (let id = 1; id <= 500; id += 1) {
@@ -539,35 +566,7 @@ describe("issue.updated", () => {
         expect(next.eventIds).toEqual([String(kept)]);
     });
 
-    it("reads only the changed tickets of a saved query, and caps its size", async () => {
-        const saved: IssueFilter = { queryId: 3 };
-        redmine.add(2, 0);
-        redmine.add(1, 0);
-        redmine.update(1, 500);
-        redmine.now = 505;
-        const { cursor } = await page(checkUpdated, saved, null);
-        const journalId = redmine.update(1, 510);
-        redmine.requests.length = 0;
-
-        const next = await drain(checkUpdated, saved, cursor);
-
-        expect(next.eventIds).toEqual([String(journalId)]);
-        expect(redmine.requests.map(({ pathname }) => pathname)).not.toContain(
-            "/issues/2.json",
-        );
-
-        for (let id = 3; id <= 501; id += 1) {
-            redmine.add(id, 0);
-        }
-        expect(
-            await checkUpdated({ client: redmine.client }, saved, cursor),
-        ).toMatchObject({
-            success: false,
-            error: { kind: "too-many-matches" },
-        });
-    });
-
-    it("resumes from the same cursor after an error part way", async () => {
+    it("returns what it read before an error part way, and resumes after it", async () => {
         redmine.add(1, 0);
         redmine.add(2, 0);
         const { cursor } = await page(checkUpdated, {}, null);
@@ -575,13 +574,16 @@ describe("issue.updated", () => {
         redmine.onRequest = (url) =>
             url.pathname === "/issues/2.json" ? 502 : undefined;
 
-        expect(
-            await checkUpdated({ client: redmine.client }, {}, cursor),
-        ).toMatchObject({ success: false, error: { kind: "unavailable" } });
+        redmine.now = 70;
+        const first = await page(checkUpdated, {}, cursor);
+        expect(first.events.map(({ eventId }) => eventId)).toEqual([
+            String(journals[0]),
+        ]);
+        expect(first.unavailable).toMatchObject({ kind: "unavailable" });
 
         redmine.onRequest = () => undefined;
-        const next = await drain(checkUpdated, {}, cursor);
-        expect(next.eventIds).toEqual(journals.map(String));
+        const next = await drain(checkUpdated, {}, first.cursor);
+        expect(next.eventIds).toEqual([String(journals[1])]);
     });
 });
 
@@ -624,6 +626,21 @@ describe("request budget", () => {
         );
     });
 
+    it("issue.matched: 1 idle after several tickets change in the same second", async () => {
+        for (let id = 1; id <= 5; id += 1) {
+            redmine.add(id, 0);
+        }
+        const start = await count(checkMatched, {}, REPORT_CURRENT_MATCHES);
+        for (const id of [4, 5, 2]) {
+            redmine.update(id, 100);
+        }
+
+        const changed = await count(checkMatched, {}, start.cursor);
+        expect(changed.requests).toBe(2);
+        const idle = await count(checkMatched, {}, changed.cursor);
+        expect(idle.requests).toBe(1);
+    });
+
     it("issue.matched: picks up a swap the probe cannot see at the next change", async () => {
         const mine: IssueFilter = { assignedToId: 4 };
         const me = { assigned_to: { id: 4, name: "Tester" } };
@@ -642,29 +659,38 @@ describe("request budget", () => {
         expect(next.events.map(({ data }) => data.issueId)).toEqual([3]);
     });
 
-    it("issue.matched: reads a saved query in full, 1 per 100 tickets", async () => {
+    it("issue.matched: reads a saved query of up to 100 tickets in 1", async () => {
         const saved: IssueFilter = { queryId: 3 };
-        for (let id = 1; id <= 100; id += 1) {
+        for (let id = 1; id <= 99; id += 1) {
             redmine.add(id, 0);
         }
-        const small = await count(checkMatched, saved, null);
-        expect((await count(checkMatched, saved, small.cursor)).requests).toBe(
-            1,
-        );
+        const start = await count(checkMatched, saved, null);
+        redmine.add(100, 0);
+        const entered = await count(checkMatched, saved, start.cursor);
+        expect(entered.events).toHaveLength(1);
+        expect(entered.requests).toBe(1);
 
         redmine.add(101, 0);
-        const large = await count(checkMatched, saved, small.cursor);
-        expect(large.events).toHaveLength(1);
-        expect((await count(checkMatched, saved, large.cursor)).requests).toBe(
-            2,
-        );
+        expect(
+            await checkMatched(
+                { client: redmine.client },
+                saved,
+                entered.cursor,
+            ),
+        ).toMatchObject({
+            success: false,
+            error: {
+                kind: "too-many-matches",
+                message: expect.stringContaining("the limit is 100") as string,
+            },
+        });
     });
 
     it("issue.updated: 1 at startup, 1 idle, 2 for a change, then 1", async () => {
         for (let id = 1; id <= 300; id += 1) {
             redmine.add(id, 0);
         }
-        redmine.now = 1;
+        redmine.now = 2;
         const start = await count(checkUpdated, {}, null);
         expect(start.requests).toBe(1);
         redmine.now = 60;
@@ -682,6 +708,19 @@ describe("request budget", () => {
         const after = await count(checkUpdated, {}, changed.cursor);
         expect(after.events).toEqual([]);
         expect(after.requests).toBe(1);
+    });
+
+    it("issue.updated: spends no journal reads on updates before the cutoff", async () => {
+        for (let id = 1; id <= 21; id += 1) {
+            redmine.add(id, 99);
+        }
+        redmine.now = 100;
+        const start = await page(checkUpdated, {}, null);
+        redmine.update(21, 110);
+
+        const changed = await count(checkUpdated, {}, start.cursor);
+        expect(changed.events).toHaveLength(1);
+        expect(changed.requests).toBe(2);
     });
 
     it("issue.updated: at most 20 journal reads per check in a burst", async () => {
@@ -703,6 +742,88 @@ describe("request budget", () => {
 
         expect(requests).toEqual([21, 21, 11, 1, 1]);
     });
+
+    it("issue.updated: 1 list request per check with 5,000 tickets pending", async () => {
+        for (let id = 1; id <= 5000; id += 1) {
+            redmine.add(id, 0);
+        }
+        redmine.now = 2;
+        let { cursor } = await page(checkUpdated, {}, null);
+        for (let id = 1; id <= 5000; id += 1) {
+            redmine.update(id, 100 + Math.floor(id / 30));
+        }
+
+        const eventIds = new Set<string>();
+        for (let checks = 0; checks < 5; checks += 1) {
+            redmine.now += 60;
+            const result = await count(checkUpdated, {}, cursor);
+            expect(result.requests).toBe(21);
+            for (const { eventId } of result.events) {
+                eventIds.add(eventId);
+            }
+            cursor = result.cursor;
+        }
+
+        expect(eventIds.size).toBe(100);
+    });
+
+    it("issue.updated: gets through 250 tickets updated in the same second while one moves", async () => {
+        for (let id = 1; id <= 250; id += 1) {
+            redmine.add(id, 0);
+        }
+        redmine.now = 2;
+        let { cursor } = await page(checkUpdated, {}, null);
+        for (let id = 1; id <= 250; id += 1) {
+            redmine.update(id, 100);
+        }
+        let moved = false;
+        redmine.onRequest = (url) => {
+            if (url.searchParams.get("offset") === "99" && !moved) {
+                moved = true;
+                redmine.update(1, redmine.now);
+            }
+            return undefined;
+        };
+
+        const eventIds: string[] = [];
+        for (let checks = 0; checks < 16; checks += 1) {
+            redmine.now += 60;
+            const result = await count(checkUpdated, {}, cursor);
+            expect(result.requests).toBeLessThanOrEqual(23);
+            eventIds.push(...result.events.map(({ eventId }) => eventId));
+            cursor = result.cursor;
+        }
+
+        expect(moved).toBe(true);
+        expect(eventIds).toHaveLength(251);
+        expect(new Set(eventIds).size).toBe(251);
+    });
+
+    it("issue.updated: reads nothing twice after a 429 on the last ticket", async () => {
+        for (let id = 1; id <= 20; id += 1) {
+            redmine.add(id, 0);
+        }
+        const start = await page(checkUpdated, {}, null);
+        for (let id = 1; id <= 20; id += 1) {
+            redmine.update(id, 100);
+        }
+        redmine.now = 160;
+        redmine.failureHeaders = { "Retry-After": "120" };
+        redmine.onRequest = (url) =>
+            url.pathname === "/issues/20.json" ? 429 : undefined;
+
+        const limited = await count(checkUpdated, {}, start.cursor);
+        expect(limited.requests).toBe(21);
+        expect(limited.events).toHaveLength(19);
+        expect(limited.unavailable?.retryAfterMs).toBe(120_000);
+
+        redmine.now = 280;
+        redmine.onRequest = () => undefined;
+        const rest = await count(checkUpdated, {}, limited.cursor);
+        expect(rest.requests).toBe(2);
+        expect(rest.events.map(({ data }) => data.issueId)).toEqual([20]);
+        expect(rest.unavailable).toBeUndefined();
+    });
 });
 
 describe("issueFilterSchema", () => {
@@ -713,5 +834,24 @@ describe("issueFilterSchema", () => {
         expect(accepts({ queryId: 3 })).toBe(true);
         expect(accepts({ queryId: 3, projectId: "my-app" })).toBe(true);
         expect(accepts({ queryId: 3, assignedToId: "me" })).toBe(false);
+    });
+
+    it("refuses a repeated custom field ID", () => {
+        const accepts = (ids: number[]) =>
+            updatedFilterSchema.safeParse({
+                customFields: ids.map((id) => ({ id, value: "a" })),
+            }).success;
+
+        expect(accepts([7, 8])).toBe(true);
+        expect(accepts([7, 7])).toBe(false);
+    });
+
+    it("refuses a saved query for issue.updated", () => {
+        expect(updatedFilterSchema.safeParse({ projectId: 1 }).success).toBe(
+            true,
+        );
+        expect(updatedFilterSchema.safeParse({ queryId: 3 }).success).toBe(
+            false,
+        );
     });
 });

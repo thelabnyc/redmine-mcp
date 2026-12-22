@@ -343,6 +343,7 @@ describe("update-issue tool", () => {
                     ok: false,
                     status: 503,
                     statusText: "Service Unavailable",
+                    headers: new Headers(),
                 })
                 .mockResolvedValueOnce(okResponse(sampleTimeEntryResponse));
 
@@ -875,6 +876,7 @@ describe("update-issue tool", () => {
                 ok: false,
                 status: 503,
                 statusText: "Service Unavailable",
+                headers: new Headers(),
             },
             reason: "503",
         },

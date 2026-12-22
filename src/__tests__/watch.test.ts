@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeRedmine, at } from "../events/__tests__/fake-redmine.js";
-import { parseWatchArgs, watch } from "../watch.js";
+import { parseWatchArgs, runWatch, watch } from "../watch.js";
 
 describe("parseWatchArgs", () => {
     it("reads every filter", () => {
@@ -42,14 +42,14 @@ describe("parseWatchArgs", () => {
     it("reads a saved query with its project", () => {
         expect(
             parseWatchArgs([
-                "issue.updated",
+                "issue.matched",
                 "--query=3",
                 "--project=154",
                 "--interval=300",
             ]),
         ).toEqual({
             kind: "watch",
-            eventType: "issue.updated",
+            eventType: "issue.matched",
             filter: { queryId: 3, projectId: 154 },
             intervalMs: 300_000,
         });
@@ -62,15 +62,43 @@ describe("parseWatchArgs", () => {
         [["issue.matched", "--colour=red"], "--colour"],
         [["issue.matched", "--issue=abc"], "--issue"],
         [["issue.matched", "--project="], "--project needs a value"],
-        [["issue.matched", "--tracker=bug"], "--tracker"],
-        [["issue.matched", "--status=review"], "--status"],
-        [["issue.matched", "--assignee=0"], "--assignee"],
-        [["issue.matched", "--parent=1.5"], "--parent"],
-        [["issue.matched", "--tag=two words"], "--tag"],
-        [["issue.matched", "--custom-field=7"], "--custom-field"],
-        [["issue.matched", "--custom-field=7="], "--custom-field"],
-        [["issue.matched", "--custom-field=x=1"], "--custom-field"],
+        [
+            ["issue.matched", "--tracker=bug"],
+            "--tracker: expected a numeric ID",
+        ],
+        [
+            ["issue.matched", "--status=review"],
+            "--status: expected a numeric ID, open, closed or '*'",
+        ],
+        [
+            ["issue.matched", "--assignee=0"],
+            "--assignee: expected a numeric ID or me",
+        ],
+        [["issue.matched", "--parent=1.5"], "--parent: expected a numeric ID"],
+        [["issue.matched", "--tag=two words"], "--tag: expected one tag"],
+        ...["7", "7=", "x=1", "x"].map((field): [string[], string] => [
+            ["issue.matched", `--custom-field=${field}`],
+            "--custom-field: expected <id>=<value> with a numeric ID",
+        ]),
+        [
+            ["issue.matched", "--custom-field=7=a", "--custom-field=7=b"],
+            "--custom-field: Each custom field ID can only be given once",
+        ],
+        [
+            ["issue.matched", "--tag=one", "--tag=two"],
+            "--tag can only be given once",
+        ],
+        [
+            ["issue.matched", "--interval=60", "--interval=90"],
+            "--interval can only be given once",
+        ],
         [["issue.matched", "--query=3", "--status=2"], "--query"],
+        [
+            ["issue.updated", "--query=3"],
+            "--query: A saved query only works with issue.matched",
+        ],
+        [["issue.matched", "--tracker=9007199254740993"], "--tracker"],
+        [["issue.matched", "--custom-field=9007199254740993=1"], "--custom"],
         [["issue.matched", "--interval=59"], "--interval"],
         [["issue.matched", "--interval=1m"], "--interval"],
         [["issue.matched", "--interval=90000"], "--interval"],
@@ -86,6 +114,70 @@ describe("parseWatchArgs", () => {
 
     it("offers help", () => {
         expect(parseWatchArgs(["--help"])).toEqual({ kind: "help" });
+    });
+});
+
+describe("runWatch", () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.restoreAllMocks();
+    });
+
+    it.each([
+        "not a url",
+        "ftp://redmine.example",
+        "https://user@redmine.example",
+        "https://user:secret@redmine.example",
+        "https://redmine.example/issues?key=secret",
+        "https://redmine.example?",
+        "https://redmine.example/#issues",
+    ])("refuses REDMINE_URL %s without printing it", async (url) => {
+        vi.stubEnv("REDMINE_URL", url);
+        vi.stubEnv("REDMINE_API_KEY", "test-api-key");
+        const log = vi.spyOn(console, "error").mockReturnValue();
+
+        expect(await runWatch(["issue.matched"])).toBe(2);
+        expect(log.mock.calls).toEqual([
+            [
+                "REDMINE_URL must be an http or https URL without a user name, password, query or fragment",
+            ],
+        ]);
+    });
+
+    it("refuses an API key that can't be sent, without printing it", async () => {
+        vi.stubEnv("REDMINE_URL", "https://redmine.example/subpath");
+        vi.stubEnv("REDMINE_API_KEY", "secret\nkey");
+        const log = vi.spyOn(console, "error").mockReturnValue();
+
+        expect(await runWatch(["issue.matched"])).toBe(2);
+        expect(log.mock.calls).toEqual([
+            [
+                "REDMINE_API_KEY has characters that can't go in a request header",
+            ],
+        ]);
+    });
+});
+
+describe("runWatch requests", () => {
+    afterEach(() => {
+        vi.unstubAllEnvs();
+        vi.unstubAllGlobals();
+        vi.restoreAllMocks();
+    });
+
+    it("sends the trimmed URL and API key", async () => {
+        const fetched = vi.fn((_url: string, _init: RequestInit) =>
+            Promise.resolve(new Response("", { status: 401 })),
+        );
+        vi.stubGlobal("fetch", fetched);
+        vi.stubEnv("REDMINE_URL", " https://redmine.example/sub/ ");
+        vi.stubEnv("REDMINE_API_KEY", "\xa0key\n");
+        vi.spyOn(console, "error").mockReturnValue();
+
+        expect(await runWatch(["issue.updated"])).toBe(1);
+        const [url, init] = fetched.mock.calls[0];
+        expect(new URL(url).pathname).toBe("/sub/issues.json");
+        expect(init.headers).toMatchObject({ "X-Redmine-API-Key": "key" });
     });
 });
 
@@ -236,6 +328,28 @@ describe("watch", () => {
         expect(waits).toEqual([60_000, wait, 60_000]);
     });
 
+    it("prints what it read before a 429, then waits for Retry-After", async () => {
+        redmine.add(1, 0);
+        redmine.add(2, 0);
+        redmine.failureHeaders = { "Retry-After": "300" };
+
+        const { eventIds, logs, waits } = await run("issue.updated", [
+            () => {
+                redmine.update(1, 10);
+                redmine.update(2, 10);
+                redmine.onRequest = (url) =>
+                    url.pathname === "/issues/2.json" ? 429 : undefined;
+            },
+            () => {
+                redmine.onRequest = () => undefined;
+            },
+        ]);
+
+        expect(eventIds).toEqual(["1", "2"]);
+        expect(logs).toHaveLength(1);
+        expect(waits).toEqual([60_000, 300_000, 60_000]);
+    });
+
     it("never waits less than the interval, and up to a tenth longer", async () => {
         vi.mocked(Math.random).mockReturnValue(0.5);
 
@@ -249,7 +363,22 @@ describe("watch", () => {
             3_600_000,
         );
 
-        expect(waits).toEqual([3_780_000, 3_780_000]);
+        expect(waits).toEqual([3_780_000, 3_600_000]);
+    });
+
+    it("keeps the jitter within the longest wait after an error", async () => {
+        vi.mocked(Math.random).mockReturnValue(0.5);
+
+        const { waits } = await run(
+            "issue.matched",
+            Array.from({ length: 5 }, () => () => {
+                redmine.onRequest = () => 500;
+            }),
+        );
+
+        expect(waits).toEqual([
+            63_000, 63_000, 126_000, 252_000, 504_000, 900_000,
+        ]);
     });
 
     it("does not check while a line is still being written", async () => {

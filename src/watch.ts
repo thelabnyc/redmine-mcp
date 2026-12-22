@@ -12,9 +12,13 @@ import {
     checkMatched,
     checkUpdated,
 } from "./events/check.js";
-import { type IssueFilter, issueFilterSchema } from "./events/filter.js";
+import {
+    type IssueFilter,
+    issueFilterSchema,
+    updatedFilterSchema,
+} from "./events/filter.js";
 import { RedmineClient } from "./redmine.js";
-import { parseIssueId } from "./tools/utils.js";
+import { parseIssueId, parseNumericId } from "./tools/utils.js";
 
 const MIN_INTERVAL_S = 60;
 const MAX_INTERVAL_S = 24 * 60 * 60;
@@ -34,13 +38,15 @@ Filters:
   --issue <id>                 ticket ID; repeat for more than one
   --project <id|identifier>    project
   --tracker <id>               tracker ID
-  --status <id|open|closed|*>  status; without it issue.matched watches open
+  --status <id|open|closed|'*'>
+                               status; without it issue.matched watches open
                                tickets and issue.updated watches all of them
   --assignee <id|me>           assignee user ID, or me
   --parent <id>                parent ticket ID
   --tag <name>                 one tag (redmine_tagging plugin)
-  --custom-field <id>=<value>  custom field value; repeat for more than one
-  --query <id>                 saved query; combines only with --project
+  --custom-field <id>=<value>  custom field value; repeat for other field IDs
+  --query <id>                 saved query of up to 100 tickets; only for
+                               issue.matched, and combines only with --project
 
 Options:
   --interval <seconds>         time between checks, ${MIN_INTERVAL_S} or more (default ${MIN_INTERVAL_S})
@@ -67,7 +73,8 @@ const intervalSchema = z.coerce
     .max(MAX_INTERVAL_S);
 
 function idOrText(value: string): number | string {
-    return /^[1-9]\d*$/.test(value) ? Number(value) : value;
+    const id = parseNumericId(value, "ID");
+    return id.success ? id.numericId : value;
 }
 
 function parseCustomField(field: string): {
@@ -80,44 +87,49 @@ function parseCustomField(field: string): {
         : { id: idOrText(field) };
 }
 
-const filterFlags = {
-    issueIds: "--issue",
-    projectId: "--project",
-    trackerId: "--tracker",
-    statusId: "--status",
-    assignedToId: "--assignee",
-    parentId: "--parent",
-    tag: "--tag",
-    customFields: "--custom-field",
-    queryId: "--query",
-} satisfies Record<keyof IssueFilter, string>;
+const filterFlags: Record<keyof IssueFilter, [flag: string, expected: string]> =
+    {
+        issueIds: ["--issue", "a ticket ID"],
+        projectId: ["--project", "a project ID or identifier"],
+        trackerId: ["--tracker", "a numeric ID"],
+        statusId: ["--status", "a numeric ID, open, closed or '*'"],
+        assignedToId: ["--assignee", "a numeric ID or me"],
+        parentId: ["--parent", "a numeric ID"],
+        tag: ["--tag", "one tag, without spaces, commas, quotes or #"],
+        customFields: ["--custom-field", "<id>=<value> with a numeric ID"],
+        queryId: ["--query", "a numeric ID"],
+    };
 
-function flagFor(key: PropertyKey | undefined): string {
-    return (
-        Object.entries(filterFlags).find(([name]) => name === key)?.[1] ??
-        "filters"
-    );
+function describeFilterError({
+    code,
+    path,
+    message,
+}: z.core.$ZodIssue): string {
+    const [, [flag, expected]] = Object.entries(filterFlags).find(
+        ([key]) => key === path[0],
+    ) ?? ["", ["filters", "valid filters"]];
+    return `${flag}: ${code === "custom" ? message : `expected ${expected}`}`;
 }
 
 export function parseWatchArgs(args: string[]): WatchArgs {
-    const text = { type: "string" } as const;
-    const list = { type: "string", multiple: true } as const;
+    // Without `multiple`, a repeated flag would silently replace the first one.
+    const text = { type: "string", multiple: true } as const;
     let parsed;
     try {
         parsed = parseArgs({
             args,
             allowPositionals: true,
             options: {
-                "issue": list,
+                "issue": text,
                 "project": text,
                 "tracker": text,
                 "status": text,
                 "assignee": text,
                 "parent": text,
                 "tag": text,
-                "custom-field": list,
+                "custom-field": text,
                 "query": text,
-                "interval": { type: "string", default: String(MIN_INTERVAL_S) },
+                "interval": text,
                 "help": { type: "boolean", short: "h" },
             },
         });
@@ -141,12 +153,24 @@ export function parseWatchArgs(args: string[]): WatchArgs {
     }
 
     // Redmine ignores an empty filter, so `--project "$UNSET"` would watch everything.
-    const empty = Object.entries(values).find(([, value]) => value === "");
-    if (empty) {
-        return { kind: "invalid", message: `--${empty[0]} needs a value` };
+    for (const [name, given] of Object.entries(values)) {
+        if (!Array.isArray(given)) {
+            continue;
+        }
+        if (given.includes("")) {
+            return { kind: "invalid", message: `--${name} needs a value` };
+        }
+        if (given.length > 1 && name !== "issue" && name !== "custom-field") {
+            return {
+                kind: "invalid",
+                message: `--${name} can only be given once`,
+            };
+        }
     }
 
-    const interval = intervalSchema.safeParse(values.interval);
+    const interval = intervalSchema.safeParse(
+        values.interval?.[0] ?? MIN_INTERVAL_S,
+    );
     if (!interval.success) {
         return {
             kind: "invalid",
@@ -163,16 +187,18 @@ export function parseWatchArgs(args: string[]): WatchArgs {
 
     const flags = {
         issueIds: values.issue,
-        projectId: values.project && idOrText(values.project),
-        trackerId: values.tracker && idOrText(values.tracker),
-        statusId: values.status && idOrText(values.status),
-        assignedToId: values.assignee && idOrText(values.assignee),
-        parentId: values.parent && idOrText(values.parent),
-        tag: values.tag,
+        projectId: values.project?.map(idOrText)[0],
+        trackerId: values.tracker?.map(idOrText)[0],
+        statusId: values.status?.map(idOrText)[0],
+        assignedToId: values.assignee?.map(idOrText)[0],
+        parentId: values.parent?.map(idOrText)[0],
+        tag: values.tag?.[0],
         customFields: values["custom-field"]?.map(parseCustomField),
-        queryId: values.query && idOrText(values.query),
+        queryId: values.query?.map(idOrText)[0],
     };
-    const filter = issueFilterSchema.safeParse(
+    const filterSchema =
+        eventType === "issue.updated" ? updatedFilterSchema : issueFilterSchema;
+    const filter = filterSchema.safeParse(
         Object.fromEntries(
             Object.entries(flags).filter(([, value]) => value !== undefined),
         ),
@@ -180,12 +206,9 @@ export function parseWatchArgs(args: string[]): WatchArgs {
     if (!filter.success) {
         return {
             kind: "invalid",
-            message: filter.error.issues
-                .map(
-                    ({ code, path, message }) =>
-                        `${flagFor(path[0])}: ${code === "invalid_union" ? "Not one of the accepted values" : message}`,
-                )
-                .join("\n"),
+            message: [
+                ...new Set(filter.error.issues.map(describeFilterError)),
+            ].join("\n"),
         };
     }
     return {
@@ -206,6 +229,11 @@ interface WatchOptions {
     wait?: (ms: number) => Promise<unknown>;
 }
 
+/** Up to a tenth longer, so that several watchers spread out. */
+function jitter(ms: number): number {
+    return Math.round(ms * (1 + Math.random() / 10));
+}
+
 function retryDelay(
     failures: number,
     retryAfterMs: number | null,
@@ -213,8 +241,8 @@ function retryDelay(
 ): number {
     const delay =
         retryAfterMs === null
-            ? Math.min(intervalMs * 2 ** (failures - 1), MAX_BACKOFF_MS)
-            : Math.min(retryAfterMs, MAX_INTERVAL_S * 1000);
+            ? Math.min(jitter(intervalMs * 2 ** (failures - 1)), MAX_BACKOFF_MS)
+            : Math.min(jitter(retryAfterMs), MAX_INTERVAL_S * 1000);
     return Math.max(delay, intervalMs);
 }
 
@@ -234,18 +262,12 @@ async function watchWith<Data>(
             return;
         }
         printed.add(event.eventId);
-        for (const oldest of printed) {
-            if (printed.size <= MAX_REMEMBERED_EVENTS) {
-                break;
-            }
+        if (printed.size > MAX_REMEMBERED_EVENTS) {
+            const [oldest] = printed;
             printed.delete(oldest);
         }
         await print(`${JSON.stringify({ name, ...event })}\n`);
     };
-
-    // Up to a tenth longer, so that several watchers spread out.
-    const pause = (ms: number) =>
-        wait(Math.round(ms * (1 + Math.random() / 10)));
 
     for (;;) {
         const result = await check(
@@ -254,23 +276,24 @@ async function watchWith<Data>(
             cursor,
         );
         if (result.success) {
-            failures = 0;
             for (const event of result.value.events) {
                 await printOnce(event);
             }
             cursor = result.value.cursor;
-            await pause(intervalMs);
-        } else if (result.error.kind === "unavailable") {
+        }
+        const error = result.success ? result.value.unavailable : result.error;
+        if (error === undefined) {
+            failures = 0;
+            await wait(jitter(intervalMs));
+        } else if (error.kind === "unavailable") {
             failures += 1;
-            const delay = retryDelay(
-                failures,
-                result.error.retryAfterMs,
-                intervalMs,
+            const delay = retryDelay(failures, error.retryAfterMs, intervalMs);
+            log(
+                `${error.message}. Next check in ${Math.round(delay / 1000)}s.`,
             );
-            log(`${result.error.message}. Next check in ${delay / 1000}s.`);
-            await pause(delay);
+            await wait(delay);
         } else {
-            return result.error;
+            return error;
         }
     }
 }
@@ -307,8 +330,22 @@ export async function runWatch(args: string[]): Promise<number> {
     let client;
     try {
         const config = getConfig();
-        if (!URL.canParse(config.redmineUrl)) {
-            throw new Error("REDMINE_URL is not a valid URL");
+        const url = URL.parse(config.redmineUrl);
+        if (
+            !url ||
+            !["http:", "https:"].includes(url.protocol) ||
+            url.username ||
+            url.password ||
+            /[?#]/.test(config.redmineUrl)
+        ) {
+            throw new Error(
+                "REDMINE_URL must be an http or https URL without a user name, password, query or fragment",
+            );
+        }
+        if (!/^[\x20-\x7e\x80-\xff]+$/.test(config.redmineApiKey)) {
+            throw new Error(
+                "REDMINE_API_KEY has characters that can't go in a request header",
+            );
         }
         client = new RedmineClient(config);
     } catch (error) {

@@ -4,8 +4,6 @@ import * as z from "zod";
 import { issueFilterSchema } from "../events/filter.js";
 import type { RedmineClient } from "../redmine.js";
 
-const { tag, customFields, queryId, ...filters } = issueFilterSchema.shape;
-
 export function registerListIssuesTool(
     server: McpServer,
     redmineClient: RedmineClient,
@@ -17,7 +15,10 @@ export function registerListIssuesTool(
             description:
                 "List Redmine issues with optional filters. Returns full issue objects from Redmine plus pagination metadata. Use list-queries to discover saved query IDs for queryId.",
             inputSchema: z.object({
-                ...filters,
+                ...issueFilterSchema.shape,
+                queryId: issueFilterSchema.shape.queryId.describe(
+                    "Saved query ID. Use list-queries to discover available IDs. The only filter it can be combined with is projectId, since Redmine ignores the others. Sorting, pagination, and include options still work.",
+                ),
                 createdOn: z
                     .string()
                     .optional()
@@ -26,9 +27,6 @@ export function registerListIssuesTool(
                     .string()
                     .optional()
                     .describe("Filter by Redmine updated_on expression"),
-                tag,
-                customFields,
-                queryId,
                 includeAttachments: z
                     .boolean()
                     .optional()

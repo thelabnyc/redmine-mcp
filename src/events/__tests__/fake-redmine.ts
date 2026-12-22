@@ -35,6 +35,9 @@ export class FakeRedmine {
     });
 
     private nextJournalId = 1;
+    /** Order of the updates, as Redmine sorts by a finer time than it returns. */
+    private readonly touched = new Map<number, number>();
+    private touches = 0;
 
     constructor() {
         vi.stubGlobal("fetch", (url: string) =>
@@ -44,6 +47,7 @@ export class FakeRedmine {
 
     add(id: number, seconds: number, fields: Partial<RedmineIssue> = {}): void {
         this.now = Math.max(this.now, seconds);
+        this.touch(id);
         this.issues.set(id, {
             id,
             project: { id: 1, name: "Project" },
@@ -73,6 +77,7 @@ export class FakeRedmine {
         }
         const journalId = this.nextJournalId;
         this.nextJournalId += 1;
+        this.touch(id);
         const updatedOn = at(seconds);
         this.now = Math.max(this.now, seconds);
         this.issues.set(id, {
@@ -93,6 +98,11 @@ export class FakeRedmine {
             ],
         });
         return journalId;
+    }
+
+    private touch(id: number): void {
+        this.touches += 1;
+        this.touched.set(id, this.touches);
     }
 
     private respond(url: URL): Response {
@@ -136,7 +146,10 @@ export class FakeRedmine {
         }
         const status = params.get("status_id") ?? "open";
         const assignee = params.get("assigned_to_id");
-        const updatedFrom = params.get("updated_on")?.replace(/^>=/, "") ?? "";
+        const updatedFrom = params.get("updated_on")?.replace(/^>=/, "");
+        // An update late in the second before still counts.
+        const earliest =
+            updatedFrom === undefined ? 0 : Date.parse(updatedFrom) - 1000;
         const matches = all.filter(
             (issue) =>
                 (status === "*" ||
@@ -145,13 +158,15 @@ export class FakeRedmine {
                         : String(issue.status.id) === status)) &&
                 (assignee === null ||
                     String(issue.assigned_to?.id) === assignee) &&
-                issue.updated_on >= updatedFrom,
+                Date.parse(issue.updated_on) >= earliest,
         );
-        return params.get("sort") === "updated_on:desc"
-            ? matches.sort(
-                  (a, b) =>
-                      b.updated_on.localeCompare(a.updated_on) || b.id - a.id,
-              )
-            : matches.sort((a, b) => a.id - b.id);
+        matches.sort(
+            (a, b) =>
+                a.updated_on.localeCompare(b.updated_on) ||
+                (this.touched.get(a.id) ?? 0) - (this.touched.get(b.id) ?? 0),
+        );
+        return params.get("sort") === "updated_on:asc"
+            ? matches
+            : matches.reverse();
     }
 }

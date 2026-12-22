@@ -50,7 +50,7 @@ export const issueFilterSchema = z
             .number()
             .optional()
             .describe(
-                "Saved query ID. Use list-queries to discover available IDs.",
+                "Saved query ID. Use list-queries to discover available IDs. The only filter it can be combined with is projectId, since Redmine ignores the others.",
             ),
     })
     .refine(
@@ -64,6 +64,24 @@ export const issueFilterSchema = z
             message:
                 "A saved query can only be combined with a project, since Redmine ignores the other filters",
         },
+    )
+    .refine(
+        ({ customFields = [] }) =>
+            new Set(customFields.map(({ id }) => id)).size ===
+            customFields.length,
+        {
+            path: ["customFields"],
+            message: "Each custom field ID can only be given once",
+        },
     );
+
+/** The filters for `issue.updated`. Redmine can't list a query's recent changes. */
+export const updatedFilterSchema = issueFilterSchema.refine(
+    ({ queryId }) => queryId === undefined,
+    {
+        path: ["queryId"],
+        message: "A saved query only works with issue.matched",
+    },
+);
 
 export type IssueFilter = z.infer<typeof issueFilterSchema>;

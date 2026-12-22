@@ -1561,7 +1561,7 @@ export class RedmineClient {
 
     async listIssues(
         options: ListIssuesOptions = {},
-        onResponse?: (response: Response) => void,
+        onDate?: (date: string | null) => void,
     ): Promise<ListIssuesResult> {
         if (options.queryId !== undefined) {
             const ignoredFilters = Object.entries({
@@ -1665,7 +1665,7 @@ export class RedmineClient {
             );
         }
 
-        onResponse?.(response);
+        onDate?.(response.headers.get("date"));
 
         const data = (await response.json()) as RedmineIssuesListResponse;
         // Redmine ignores filters it does not know, so these would be unfiltered

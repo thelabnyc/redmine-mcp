@@ -11,9 +11,10 @@ import {
 import type { IssueFilter } from "./filter.js";
 
 const MAX_MATCHES = 500;
+const MAX_QUERY_MATCHES = 100;
 const DEFAULT_MAX_EVENTS = 100;
 const PAGE_SIZE = 100;
-const LIST_ATTEMPTS = 2;
+const NEWEST_FIRST = "updated_on:desc";
 const MAX_JOURNAL_READS = 20;
 const OVERLAP_MS = 60_000;
 const SETTLED_MS = 2_000;
@@ -50,6 +51,15 @@ export interface EventPage<Data> {
     cursor: string;
     /** `maxEvents` cut this page short, so checking again returns more. */
     hasMore: boolean;
+    /** Set if Redmine stopped answering part way. Wait before checking again. */
+    unavailable?: Unavailable;
+}
+
+/** A 429, a 5xx or a network error: retry later from the same cursor. */
+interface Unavailable {
+    kind: "unavailable";
+    message: string;
+    retryAfterMs: number | null;
 }
 
 export type CheckError =
@@ -57,8 +67,7 @@ export type CheckError =
     | { kind: "too-many-matches"; message: string }
     /** Repeating the request won't help. `status` is set if Redmine refused it. */
     | { kind: "rejected"; status: number | null; message: string }
-    /** A 429, a 5xx or a network error: retry later from the same cursor. */
-    | { kind: "unavailable"; message: string; retryAfterMs: number | null };
+    | Unavailable;
 
 interface Failure {
     success: false;
@@ -79,8 +88,7 @@ export interface CheckContext {
  * A `null` cursor starts from now: it returns no events, only a cursor. The
  * cursor moves past an event only once that event has been returned.
  *
- * Requests go out one at a time. A check that finds nothing new makes one, or
- * one for every 100 tickets of a saved query.
+ * Requests go out one at a time. A check that finds nothing new makes one.
  */
 export type Check<Data> = (
     context: CheckContext,
@@ -190,8 +198,8 @@ async function listWithTime(
 ): Promise<Result<ListIssuesResult & { respondedAt: number }>> {
     let respondedAt = Number.NaN;
     const listed = await request(
-        client.listIssues(options, ({ headers }) => {
-            respondedAt = Date.parse(headers.get("date") ?? "");
+        client.listIssues(options, (date) => {
+            respondedAt = Date.parse(date ?? "");
         }),
     );
     return listed.success
@@ -207,76 +215,115 @@ async function listWithTime(
         : listed;
 }
 
-function tooManyMatches(total: number): Result<never> {
-    return {
-        success: false,
-        error: {
-            kind: "too-many-matches",
-            message: `The filter matches ${total} tickets and the limit is ${MAX_MATCHES}. Narrow the filter.`,
-        },
-    };
-}
-
 /**
- * Lists every ticket, in no set order since a saved query can impose its own.
- * A ticket that leaves the list between two page requests shifts the rest,
- * which can hide one, so a total that changes on the way starts the list again.
+ * Lists every ticket, latest update first unless a saved query has its own
+ * order. A ticket that moves or leaves between two page requests can hide one,
+ * so a changed total or a missing ticket is an error, to be tried again later.
  */
 async function listAll(
     client: RedmineClient,
-    options: ListIssuesOptions,
+    filter: IssueFilter,
     maxMatches: number,
-): Promise<Result<{ issues: RedmineIssue[]; respondedAt: number }>> {
-    for (let attempt = 0; attempt < LIST_ATTEMPTS; attempt += 1) {
-        const issues = new Map<number, RedmineIssue>();
-        let first: { total: number; respondedAt: number } | null = null;
-        let offset = 0;
+): Promise<Result<RedmineIssue[]>> {
+    const issues = new Map<number, RedmineIssue>();
+    let total = 0;
 
-        for (;;) {
-            const page = await listWithTime(client, {
-                ...options,
-                sort: "id",
+    for (let offset = 0; offset === 0 || offset < total; offset += PAGE_SIZE) {
+        const page = await request(
+            client.listIssues({
+                ...filter,
+                sort: NEWEST_FIRST,
                 limit: PAGE_SIZE,
                 offset,
-            });
-            if (!page.success) {
-                return page;
-            }
-            const { issues: rows, total_count: total } = page.value;
-            if (total > maxMatches) {
-                return tooManyMatches(total);
-            }
-            first ??= { total, respondedAt: page.value.respondedAt };
-            if (total !== first.total) {
-                break;
-            }
-            offset += rows.length;
-            for (const issue of rows) {
-                issues.set(issue.id, issue);
-            }
-            if (issues.size === total) {
-                return {
-                    success: true,
-                    value: {
-                        issues: [...issues.values()],
-                        respondedAt: first.respondedAt,
-                    },
-                };
-            }
-            if (rows.length === 0 || offset >= total) {
-                break;
-            }
+            }),
+        );
+        if (!page.success) {
+            return page;
+        }
+        const { issues: rows, total_count: count } = page.value;
+        if (count > maxMatches) {
+            return {
+                success: false,
+                error: {
+                    kind: "too-many-matches",
+                    message: `The filter matches ${count} tickets and the limit is ${maxMatches}. Narrow the filter.`,
+                },
+            };
+        }
+        if (offset > 0 && count !== total) {
+            break;
+        }
+        total = count;
+        for (const issue of rows) {
+            issues.set(issue.id, issue);
         }
     }
 
-    return {
-        success: false,
-        error: {
-            kind: "unavailable",
-            message: "The list of tickets kept changing while it was read",
-            retryAfterMs: null,
-        },
-    };
+    return issues.size === total
+        ? { success: true, value: [...issues.values()] }
+        : {
+              success: false,
+              error: {
+                  kind: "unavailable",
+                  message: "The list of tickets changed while it was read",
+                  retryAfterMs: null,
+              },
+          };
+}
+
+interface ChangedTicket {
+    id: number;
+    updatedOn: number;
+}
+
+/**
+ * Lists the tickets to read next, oldest update first, and stops once there are
+ * enough for one check. Pages share a row: if it is gone, a ticket moved and may
+ * hide another, so the rest is left for the next check.
+ */
+async function listChanged(
+    client: RedmineClient,
+    options: ListIssuesOptions,
+    isUnread: (ticket: ChangedTicket) => boolean,
+): Promise<
+    Result<{ unread: ChangedTicket[]; isAll: boolean; respondedAt: number }>
+> {
+    const tickets: ChangedTicket[] = [];
+    let respondedAt: number | null = null;
+
+    for (;;) {
+        const offset = Math.max(0, tickets.length - 1);
+        const page = await listWithTime(client, {
+            ...options,
+            sort: "updated_on:asc",
+            limit: PAGE_SIZE,
+            offset,
+        });
+        if (!page.success) {
+            return page;
+        }
+        respondedAt ??= page.value.respondedAt;
+
+        const { issues: rows, total_count: total } = page.value;
+        const last = tickets.pop();
+        const moved = last !== undefined && rows.at(0)?.id !== last.id;
+        if (moved) {
+            tickets.push(last);
+        } else {
+            tickets.push(
+                ...rows.map(({ id, updated_on }) => ({
+                    id,
+                    updatedOn: Date.parse(updated_on),
+                })),
+            );
+        }
+
+        const unread = tickets.filter(isUnread);
+        const isAll = !moved && tickets.length >= total;
+        if (moved || isAll || unread.length >= MAX_JOURNAL_READS) {
+            return { success: true, value: { unread, isAll, respondedAt } };
+        }
+    }
 }
 
 function describeIssue(
@@ -314,6 +361,9 @@ function describeNewest(
  * The full list is read only when the number of matches or the newest one has
  * changed. That misses a ticket that starts matching without being updated
  * itself while another stops matching. The next change that shows picks it up.
+ *
+ * A saved query is limited to one page and always read in full, since it can
+ * override the sort order that finds the newest match.
  */
 export const checkMatched: Check<MatchedData> = async (
     { client, maxEvents = DEFAULT_MAX_EVENTS },
@@ -327,14 +377,12 @@ export const checkMatched: Check<MatchedData> = async (
     }
     const previous = decoded === null ? null : decoded.value;
 
-    // A saved query can override the sort order, which would hide the newest match.
-    const canProbe = filter.queryId === undefined;
-    let newest: string | null = null;
-    if (canProbe && previous !== null && previous.newest !== null) {
+    const usesQuery = filter.queryId !== undefined;
+    if (!usesQuery && previous !== null && previous.newest !== null) {
         const probe = await request(
             client.listIssues({
                 ...filter,
-                sort: "updated_on:desc",
+                sort: NEWEST_FIRST,
                 limit: 1,
             }),
         );
@@ -342,8 +390,7 @@ export const checkMatched: Check<MatchedData> = async (
             return probe;
         }
         const { issues, total_count: total } = probe.value;
-        newest = describeNewest(total, issues.at(0));
-        if (newest === previous.newest) {
+        if (describeNewest(total, issues.at(0)) === previous.newest) {
             return {
                 success: true,
                 value: {
@@ -355,11 +402,18 @@ export const checkMatched: Check<MatchedData> = async (
         }
     }
 
-    const listed = await listAll(client, filter, MAX_MATCHES);
+    const listed = await listAll(
+        client,
+        filter,
+        usesQuery ? MAX_QUERY_MATCHES : MAX_MATCHES,
+    );
     if (!listed.success) {
         return listed;
     }
-    const issues = listed.value.issues.sort((a, b) => a.id - b.id);
+    // Redmine sorts by a finer time than it returns, so only its own order can
+    // tell which ticket the next probe will find.
+    const newest = listed.value.at(0);
+    const issues = listed.value.toSorted((a, b) => a.id - b.id);
 
     const known = new Set(
         previous === null ? issues.map(({ id }) => id) : previous.matching,
@@ -368,20 +422,6 @@ export const checkMatched: Check<MatchedData> = async (
     const returned = entered.slice(0, maxEvents);
     const stillMatching = issues.filter(({ id }) => known.has(id));
     const hasMore = returned.length < entered.length;
-
-    if (canProbe && newest === null) {
-        newest = describeNewest(
-            issues.length,
-            issues.reduce<RedmineIssue | undefined>(
-                (latest, issue) =>
-                    latest === undefined ||
-                    issue.updated_on >= latest.updated_on
-                        ? issue
-                        : latest,
-                undefined,
-            ),
-        );
-    }
 
     return {
         success: true,
@@ -393,7 +433,7 @@ export const checkMatched: Check<MatchedData> = async (
             })),
             cursor: encodeCursor({
                 matching: [...stillMatching, ...returned].map(({ id }) => id),
-                newest: hasMore ? null : newest,
+                newest: hasMore ? null : describeNewest(issues.length, newest),
             }),
             hasMore,
         },
@@ -431,6 +471,8 @@ function changedFields(issue: RedmineIssue, journal: RedmineJournal): string[] {
  * One check reads the journals of a limited number of tickets, oldest update
  * first. The cursor carries the rest over to the next check, without setting
  * `hasMore`, so that a burst of updates does not become a burst of requests.
+ *
+ * Takes a filter that `updatedFilterSchema` accepts.
  */
 export const checkUpdated: Check<UpdatedData> = async (
     { client, maxEvents = DEFAULT_MAX_EVENTS },
@@ -443,18 +485,15 @@ export const checkUpdated: Check<UpdatedData> = async (
         return decoded;
     }
 
-    const usesQuery = filter.queryId !== undefined;
-    const options: ListIssuesOptions = usesQuery
-        ? filter
-        : { ...filter, statusId: filter.statusId ?? "*" };
+    const options: ListIssuesOptions = {
+        ...filter,
+        statusId: filter.statusId ?? "*",
+    };
 
     if (decoded === null) {
         const now = await listWithTime(client, { ...options, limit: 1 });
         if (!now.success) {
             return now;
-        }
-        if (usesQuery && now.value.total_count > MAX_MATCHES) {
-            return tooManyMatches(now.value.total_count);
         }
         const { respondedAt } = now.value;
         return {
@@ -476,36 +515,29 @@ export const checkUpdated: Check<UpdatedData> = async (
     const read = new Map(decoded.value.read);
     const returned = new Map(decoded.value.returned);
 
-    const listed = await listAll(
+    const cutoff = Math.floor(issuesFrom / 1000) * 1000;
+    const listed = await listChanged(
         client,
         {
             ...options,
-            updatedOn: `>=${new Date(issuesFrom).toISOString().replace(/\.\d+Z$/, "Z")}`,
+            updatedOn: `>=${new Date(cutoff).toISOString().replace(".000Z", "Z")}`,
         },
-        // Redmine ignores the time filter on a saved query and lists all of it.
-        usesQuery ? MAX_MATCHES : Infinity,
+        // Redmine also returns updates from just before the cutoff.
+        ({ id, updatedOn }) =>
+            updatedOn >= cutoff && read.get(id) !== updatedOn,
     );
     if (!listed.success) {
         return listed;
     }
-    const { respondedAt } = listed.value;
-    const pending = listed.value.issues
-        .map(({ id, updated_on }) => ({
-            id,
-            updatedOn: Date.parse(updated_on),
-        }))
-        .filter(
-            ({ id, updatedOn }) =>
-                updatedOn >= issuesFrom && read.get(id) !== updatedOn,
-        )
-        .sort((a, b) => a.updatedOn - b.updatedOn || a.id - b.id);
+    const { unread, isAll, respondedAt } = listed.value;
 
     const events: Array<TicketEvent<UpdatedData>> = [];
     let hasMore = false;
+    let unavailable: Unavailable | undefined;
     let done = 0;
     let doneUntil = issuesFrom;
 
-    for (const { id, updatedOn } of pending.slice(0, MAX_JOURNAL_READS)) {
+    for (const { id, updatedOn } of unread.slice(0, MAX_JOURNAL_READS)) {
         const response = await request(
             client.getIssue(id, { journalLimit: Number.MAX_SAFE_INTEGER }),
         );
@@ -537,6 +569,10 @@ export const checkUpdated: Check<UpdatedData> = async (
                 hasMore = true;
                 break;
             }
+        } else if (response.error.kind === "unavailable" && done > 0) {
+            // Keep what was read, or a rate limit would repeat it on every retry.
+            unavailable = response.error;
+            break;
         } else if (
             response.error.kind !== "rejected" ||
             // Otherwise it was deleted or made private since the list was read.
@@ -555,7 +591,7 @@ export const checkUpdated: Check<UpdatedData> = async (
 
     // Redmine can save an update a little after the time it puts on it.
     const overlapFrom = Math.max(0, respondedAt - OVERLAP_MS);
-    const isDone = done === pending.length;
+    const isDone = isAll && done === unread.length;
     const nextIssuesFrom = Math.max(
         issuesFrom,
         isDone ? overlapFrom : Math.min(doneUntil, overlapFrom),
@@ -577,6 +613,7 @@ export const checkUpdated: Check<UpdatedData> = async (
                 ),
             }),
             hasMore,
+            unavailable,
         },
     };
 };
