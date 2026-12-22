@@ -5,7 +5,7 @@ description: Work with Redmine / Plan.io issues, projects, relations, attachment
 
 # Redmine MCP
 
-Use the configured Redmine MCP server (tool names may use hyphens or underscores depending on runtime; if unavailable, tell the user to configure `@thelabnyc/redmine-mcp` with `REDMINE_URL` and `REDMINE_API_KEY`).
+Use the tools of the `@thelabnyc/redmine-mcp` server (tool names may use hyphens or underscores depending on runtime). If they are unavailable, tell the user to configure that server with `REDMINE_URL` and `REDMINE_API_KEY`.
 
 ## Rules and gotchas
 

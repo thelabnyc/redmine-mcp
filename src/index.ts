@@ -1,4 +1,5 @@
 export { createServer, startServer } from "./server.js";
+export { loadPackagedSkills } from "./skills.js";
 export { getConfig } from "./config.js";
 export type { Config } from "./config.js";
 export { RedmineClient } from "./redmine.js";

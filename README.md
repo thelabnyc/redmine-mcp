@@ -32,15 +32,21 @@ Most MCP hosts can run the published server directly with `npx`:
 npx -y @thelabnyc/redmine-mcp@0.6.0
 ```
 
-To install the companion agent skill instructions in a skill-aware runtime:
+The server also serves a companion skill, which tells the agent how to use the
+Redmine tools safely. Clients that support MCP skills get it when they connect,
+with nothing else to install.
+
+[Claude Code](https://code.claude.com/docs/en/mcp) supports MCP skills from
+v2.1.331, but not in `claude -p` or the Agent SDK. On Team and Enterprise plans
+they are off until an admin turns them on, or until January 21, 2027, when they
+turn on by default.
+
+For clients without MCP skills, configure the server and install the skill
+separately:
 
 ```bash
-npx skills add @thelabnyc/redmine-mcp
+npx skills add https://gitlab.com/thelabnyc/redmine-mcp
 ```
-
-The skill tells the agent how to use the Redmine MCP tools safely. The MCP
-server still needs to be configured in your host and launched with
-`npx -y @thelabnyc/redmine-mcp@0.6.0`.
 
 Or clone and build from source:
 
@@ -174,8 +180,10 @@ Plugin manifests live in `.codex-plugin/plugin.json` and
 `.claude-plugin/plugin.json`. Keep both manifests versioned together. The Codex
 manifest also carries Codex UI presentation metadata under `interface`, so it
 intentionally has Codex-only fields that the Claude manifest does not need.
-Manifest paths are plugin-root relative, so both manifests can point at shared
-package files such as `./.mcp.npm.json` and `./skills/`.
+Manifest paths are plugin-root relative, so both manifests point at the shared
+`./.mcp.npm.json`. Only the Codex manifest lists `./companion-skills/`. Claude
+Code gets the skill from the server. It would also load a folder named `skills/`
+from the plugin, whatever the manifest says, and show the skill twice.
 
 ## Available Tools
 

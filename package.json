@@ -12,10 +12,12 @@
   "types": "./dist/index.d.ts",
   "files": [
     "dist/**/*",
+    "!dist/**/__tests__/**",
+    "!dist/test-utils.*",
     ".mcp.npm.json",
     ".claude-plugin/**/*",
     ".codex-plugin/**/*",
-    "skills/**/*"
+    "companion-skills/**/*"
   ],
   "scripts": {
     "build": "tsc --noEmit false",
