@@ -19,7 +19,7 @@ import {
     updatedFilterSchema,
 } from "./events/filter.js";
 import { RedmineClient } from "./redmine.js";
-import { parseIssueId, parseNumericId } from "./tools/utils.js";
+import { parseNumericId } from "./tools/utils.js";
 
 const MIN_INTERVAL_S = 60;
 const MAX_INTERVAL_S = 24 * 60 * 60;
@@ -177,13 +177,6 @@ export function parseWatchArgs(args: string[]): WatchArgs {
             kind: "invalid",
             message: `--interval must be a whole number of seconds from ${MIN_INTERVAL_S} to ${MAX_INTERVAL_S}`,
         };
-    }
-
-    for (const issueId of values.issue ?? []) {
-        const issue = parseIssueId(issueId);
-        if (!issue.success) {
-            return { kind: "invalid", message: `--issue: ${issue.error}` };
-        }
     }
 
     const flags = {

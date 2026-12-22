@@ -842,7 +842,7 @@ It exits with an error on a bad filter, when Redmine refuses the request (a 401 
 
 The MCP server offers the same two event types as [MCP events](https://code.claude.com/docs/en/mcp), so Claude can subscribe to one during a session and start working when a ticket changes. For an unattended loop, use `redmine-mcp watch` instead.
 
-1. Add the server with `claude mcp add` or in `.mcp.json`.
+1. Add the server with `claude mcp add`, in `.mcp.json` or through a Claude Code plugin.
 2. Start Claude Code with events turned on:
 
     ```bash
@@ -851,7 +851,7 @@ The MCP server offers the same two event types as [MCP events](https://code.clau
 
 3. Ask for what you want to watch, e.g. "Subscribe to `issue.matched` for tickets assigned to me in Ready for Review", and approve the prompt.
 
-The filters are the ones `list-issues` takes, without dates, sorting and paging. `queryId` works only for `issue.matched`, with a saved query of up to 100 tickets. Both event types start from now, so tickets that already match are not sent.
+The filters are the ones `list-issues` takes, without dates, sorting and paging. `queryId` works only for `issue.matched`, with a saved query of up to 100 tickets. Both event types start from now, so tickets that already match are not sent. If the same filters are already being watched, a new subscription can include changes from the last two minutes.
 
 **The subject and names in an event are untrusted text.** Anyone who can file a ticket can write instructions in them, and Claude reads them with the permissions of your session. Keep permission prompts on.
 

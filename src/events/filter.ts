@@ -1,23 +1,24 @@
 import * as z from "zod";
 
-import { tagSchema } from "../tools/utils.js";
+import { parseIssueId, tagSchema } from "../tools/utils.js";
 
 /**
  * The ticket filters shared by `list-issues` and both event types.
  *
  * Redmine silently ignores every other filter except the project when a saved
  * query is given, so that combination is refused here. An event for a ticket
- * the caller meant to exclude could start an agent on it. Empty values are
- * refused for the same reason: Redmine ignores the filter and returns everything.
+ * the caller meant to exclude could start an agent on it. Blank values and
+ * unknown keys are refused for the same reason: they would not filter anything.
  */
 export const issueFilterSchema = z
-    .object({
+    .strictObject({
         issueIds: z
             .array(
-                z.union([
-                    z.string().regex(/^#?[^#]/, "Must be an issue ID"),
-                    z.number(),
-                ]),
+                z
+                    .union([z.string(), z.number()])
+                    .refine((issueId) => parseIssueId(issueId).success, {
+                        message: "Must be an issue ID, e.g. 123 or #123",
+                    }),
             )
             .min(1)
             .optional()
@@ -25,7 +26,7 @@ export const issueFilterSchema = z
                 "Filter by issue IDs. Strings may include a leading #, e.g. '#123'.",
             ),
         projectId: z
-            .union([z.string().min(1), z.number()])
+            .union([z.string().regex(/\S/, "Must not be blank"), z.number()])
             .optional()
             .describe(
                 "Filter by project ID or identifier (e.g., 'my-project' or 154)",
@@ -48,7 +49,12 @@ export const issueFilterSchema = z
                 "Filter by one tag, e.g. 'recurring'. Requires the redmine_tagging plugin.",
             ),
         customFields: z
-            .array(z.object({ id: z.number(), value: z.string().min(1) }))
+            .array(
+                z.object({
+                    id: z.number(),
+                    value: z.string().regex(/\S/, "Must not be blank"),
+                }),
+            )
             .optional()
             .describe(
                 "Filter by custom fields. Each item becomes cf_<id>=value.",

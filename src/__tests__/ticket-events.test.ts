@@ -365,20 +365,79 @@ describe("ticket events", { timeout: 30_000 }, () => {
 
     it.each([
         { projectId: "" },
+        { projectId: " " },
+        { projectId: "\t", queryId: 3 },
         { issueIds: [] },
         { issueIds: ["#"] },
-        { tag: "" },
-        { customFields: [{ id: 1, value: "" }] },
-    ])("refuses the empty filter %j", async (filter) => {
+        { issueIds: [" "] },
+        { issueIds: ["abc"] },
+        { issueIds: ["1,2"] },
+        { tag: " " },
+        { customFields: [{ id: 1, value: " " }] },
+    ])("refuses the blank or malformed filter %j", async (filter) => {
         const { client, subscribe } = await connect();
 
         await expect(
-            subscribe({ name: "issue.updated", arguments: filter }),
+            subscribe({ name: "issue.matched", arguments: filter }),
         ).rejects.toMatchObject({ kind: "invalidParams" });
         expect(
             await client.callTool({ name: "list-issues", arguments: filter }),
         ).toMatchObject({ isError: true });
         expect(redmine.requests).toHaveLength(0);
+    });
+
+    it.each(
+        ["issue.matched", "issue.updated"].flatMap((name) =>
+            ["updatedOn", "assigned_to_id"].map((key) => ({ name, key })),
+        ),
+    )("refuses the unknown filter $key for $name", async ({ name, key }) => {
+        const { subscribe } = await connect();
+
+        const subscribed = subscribe({ name, arguments: { [key]: "me" } });
+        await expect(subscribed).rejects.toMatchObject({
+            kind: "invalidParams",
+        });
+        await expect(subscribed).rejects.toThrow(key);
+        expect(redmine.requests).toHaveLength(0);
+    });
+
+    it("shares one start between new subscriptions while another catches up", async () => {
+        for (let id = 1; id <= 250; id += 1) {
+            redmine.add(id, 0);
+        }
+        await advance(600);
+        const { client, subscribe } = await connect();
+        const times = { start: Array<number>(), list: Array<number>() };
+        redmine.onRequest = ({ pathname, searchParams }) => {
+            redmine.now = now();
+            if (pathname === "/issues.json") {
+                times.list.push(now());
+                if (searchParams.get("limit") === "1") {
+                    times.start.push(now());
+                }
+            }
+            return undefined;
+        };
+        const cursor = JSON.stringify({
+            issuesFrom: 0,
+            journalsFrom: 0,
+            read: [],
+            returned: [],
+        });
+        await subscribe({ ...UPDATED, cursor });
+
+        for (let step = 0; step < 60; step += 1) {
+            await client.request(
+                { method: "events/poll", params: { ...UPDATED, cursor: null } },
+                pollResultSchema,
+            );
+            await advance(10);
+        }
+
+        // Ten minutes: a start every other minute, taken out of the same budget.
+        expect(times.start.length).toBeGreaterThan(1);
+        expect(times.start.length).toBeLessThanOrEqual(6);
+        expect(times.list.length).toBeLessThanOrEqual(12);
     });
 
     it("backs off up to 15 minutes while Redmine keeps failing", async () => {
