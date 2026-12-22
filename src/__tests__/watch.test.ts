@@ -61,7 +61,10 @@ describe("parseWatchArgs", () => {
         [["issue.matched", "issue.updated"], "Expected one event type"],
         [["issue.matched", "--colour=red"], "--colour"],
         [["issue.matched", "--issue=abc"], "--issue"],
-        [["issue.matched", "--project="], "--project needs a value"],
+        [
+            ["issue.matched", "--project="],
+            "--project: expected a project ID or identifier",
+        ],
         [
             ["issue.matched", "--tracker=bug"],
             "--tracker: expected a numeric ID",

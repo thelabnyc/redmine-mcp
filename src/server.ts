@@ -10,8 +10,9 @@ import { registerAllTools } from "./tools/index.js";
 /**
  * Creates and configures the Redmine MCP server instance. It serves the
  * companion skill and ticket events only when given the results of
- * `loadPackagedSkills` and `createTicketEvents` in `extensions`. Every server
- * in the process should share them.
+ * `loadPackagedSkills` and `createTicketEvents` in `extensions`. Share ticket
+ * events only between servers with the same Redmine URL and API key, since they
+ * are fetched with the credentials given to `createTicketEvents`.
  */
 export function createServer(
     config: Config = getConfig(),

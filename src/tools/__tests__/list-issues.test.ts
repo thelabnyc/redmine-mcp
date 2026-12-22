@@ -246,7 +246,6 @@ describe("list-issues tool", () => {
 
     it.each([
         { issueIds: [123] },
-        { issueIds: [] },
         { trackerId: 1 },
         { statusId: "open" },
         { assignedToId: "me" },

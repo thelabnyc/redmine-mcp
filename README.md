@@ -851,7 +851,9 @@ The MCP server offers the same two event types as [MCP events](https://code.clau
 
 3. Ask for what you want to watch, e.g. "Subscribe to `issue.matched` for tickets assigned to me in Ready for Review", and approve the prompt.
 
-The filters are the ones `list-issues` takes, without dates, sorting and paging. `queryId` works only for `issue.matched`. Both event types start from now, so tickets that already match are not sent.
+The filters are the ones `list-issues` takes, without dates, sorting and paging. `queryId` works only for `issue.matched`, with a saved query of up to 100 tickets. Both event types start from now, so tickets that already match are not sent.
+
+**The subject and names in an event are untrusted text.** Anyone who can file a ticket can write instructions in them, and Claude reads them with the permissions of your session. Keep permission prompts on.
 
 Limits in Claude Code:
 

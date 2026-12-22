@@ -7,18 +7,25 @@ import { tagSchema } from "../tools/utils.js";
  *
  * Redmine silently ignores every other filter except the project when a saved
  * query is given, so that combination is refused here. An event for a ticket
- * the caller meant to exclude could start an agent on it.
+ * the caller meant to exclude could start an agent on it. Empty values are
+ * refused for the same reason: Redmine ignores the filter and returns everything.
  */
 export const issueFilterSchema = z
     .object({
         issueIds: z
-            .array(z.union([z.string(), z.number()]))
+            .array(
+                z.union([
+                    z.string().regex(/^#?[^#]/, "Must be an issue ID"),
+                    z.number(),
+                ]),
+            )
+            .min(1)
             .optional()
             .describe(
                 "Filter by issue IDs. Strings may include a leading #, e.g. '#123'.",
             ),
         projectId: z
-            .union([z.string(), z.number()])
+            .union([z.string().min(1), z.number()])
             .optional()
             .describe(
                 "Filter by project ID or identifier (e.g., 'my-project' or 154)",
@@ -41,7 +48,7 @@ export const issueFilterSchema = z
                 "Filter by one tag, e.g. 'recurring'. Requires the redmine_tagging plugin.",
             ),
         customFields: z
-            .array(z.object({ id: z.number(), value: z.string() }))
+            .array(z.object({ id: z.number(), value: z.string().min(1) }))
             .optional()
             .describe(
                 "Filter by custom fields. Each item becomes cf_<id>=value.",

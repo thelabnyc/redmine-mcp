@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
     type EventSubscription,
     EventsClientExtension,
@@ -74,6 +76,14 @@ describe("ticket events", { timeout: 30_000 }, () => {
             now: Date.parse(at(0)),
         });
         vi.spyOn(Math, "random").mockReturnValue(0);
+        // The SDK hashes each poll on a thread, which the fake clock can outrun.
+        vi.spyOn(crypto.subtle, "digest").mockImplementation((_, data) => {
+            const bytes = ArrayBuffer.isView(data)
+                ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
+                : new Uint8Array(data);
+            const digest = createHash("sha256").update(bytes).digest();
+            return Promise.resolve(new Uint8Array(digest).buffer);
+        });
         setupTestEnv();
         redmine = new FakeRedmine();
         redmine.onRequest = () => {
@@ -285,6 +295,90 @@ describe("ticket events", { timeout: 30_000 }, () => {
             await advance(180);
             expect(issueIds).toEqual([1]);
         });
+    });
+
+    it("sends what it read before Redmine failed, then waits", async () => {
+        for (const id of [1, 2, 3]) {
+            redmine.add(id, -300);
+        }
+        const { subscribe } = await connect();
+        const { issueIds } = collect(
+            await subscribe({ ...UPDATED, delivery: "push" }),
+        );
+        for (const id of [1, 2, 3]) {
+            redmine.update(id, 30 + id);
+        }
+        redmine.failureHeaders = { "Retry-After": "600" };
+        redmine.onRequest = ({ pathname }) => {
+            redmine.now = now();
+            return pathname === "/issues/2.json" ? 503 : undefined;
+        };
+
+        await advance(60);
+        expect(issueIds).toEqual([1]);
+        // The start, a list, and two tickets.
+        expect(redmine.requests).toHaveLength(4);
+        redmine.onRequest = () => {
+            redmine.now = now();
+            return undefined;
+        };
+        await advance(590);
+        expect(redmine.requests).toHaveLength(4);
+
+        await advance(120);
+        expect(issueIds).toEqual([1, 2, 3]);
+    });
+
+    it("starts a new subscription from now while another catches up", async () => {
+        for (let id = 1; id <= 50; id += 1) {
+            redmine.add(id, -300);
+        }
+        const first = await (await connect()).subscribe(UPDATED);
+        const { cursor } = first;
+        await first.cancel();
+        await advance(300);
+        for (let id = 1; id <= 50; id += 1) {
+            redmine.update(id, now());
+        }
+        await advance(600);
+        redmine.requests.length = 0;
+
+        const { subscribe } = await connect();
+        const resumed = collect(await subscribe({ ...UPDATED, cursor }));
+        await advance(10);
+        expect(resumed.issueIds).toHaveLength(20);
+        const fresh = collect(await subscribe(UPDATED));
+        await advance(600);
+        expect(new Set(resumed.issueIds).size).toBe(50);
+        expect(fresh.issueIds).toEqual([]);
+
+        redmine.update(7, now());
+        await advance(180);
+        expect(resumed.issueIds.at(-1)).toBe(7);
+        expect(fresh.issueIds).toEqual([7]);
+        const lists = redmine.requests.filter(
+            ({ pathname }) => pathname === "/issues.json",
+        );
+        // 790 seconds, so 13 minutes and the check it began with.
+        expect(lists.length).toBeLessThanOrEqual(14);
+    });
+
+    it.each([
+        { projectId: "" },
+        { issueIds: [] },
+        { issueIds: ["#"] },
+        { tag: "" },
+        { customFields: [{ id: 1, value: "" }] },
+    ])("refuses the empty filter %j", async (filter) => {
+        const { client, subscribe } = await connect();
+
+        await expect(
+            subscribe({ name: "issue.updated", arguments: filter }),
+        ).rejects.toMatchObject({ kind: "invalidParams" });
+        expect(
+            await client.callTool({ name: "list-issues", arguments: filter }),
+        ).toMatchObject({ isError: true });
+        expect(redmine.requests).toHaveLength(0);
     });
 
     it("backs off up to 15 minutes while Redmine keeps failing", async () => {

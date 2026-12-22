@@ -56,7 +56,7 @@ async function drain<Data>(
         const result = await page(check, filter, next, maxEvents);
         eventIds.push(...result.events.map(({ eventId }) => eventId));
         next = result.cursor;
-        if (!result.hasMore) {
+        if (result.isCaughtUp) {
             return { eventIds, cursor: next, pages };
         }
     }
@@ -169,7 +169,7 @@ describe("issue.matched", () => {
         redmine.add(1, 0, { status: REVIEW });
 
         const start = await page(checkMatched, review, null);
-        expect(start).toMatchObject({ events: [], hasMore: false });
+        expect(start).toMatchObject({ events: [], isCaughtUp: true });
 
         redmine.add(2, 10, { status: REVIEW });
         const next = await drain(checkMatched, review, start.cursor);
@@ -272,7 +272,7 @@ describe("issue.matched", () => {
 
         const first = await page(checkMatched, {}, REPORT_CURRENT_MATCHES);
         expect(first.events).toHaveLength(100);
-        expect(first.hasMore).toBe(true);
+        expect(first.isCaughtUp).toBe(false);
         expect(JSON.parse(first.cursor)).toEqual({
             matching: first.events.map(({ data }) => data.issueId),
             newest: null,
@@ -354,7 +354,7 @@ describe("issue.updated", () => {
         redmine.now = 105;
 
         const start = await page(checkUpdated, {}, null);
-        expect(start).toMatchObject({ events: [], hasMore: false });
+        expect(start).toMatchObject({ events: [], isCaughtUp: true });
         expect((await drain(checkUpdated, {}, start.cursor)).eventIds).toEqual(
             [],
         );
@@ -505,7 +505,7 @@ describe("issue.updated", () => {
 
         const first = await page(checkUpdated, {}, cursor, 5);
         expect(first.events).toHaveLength(5);
-        expect(first.hasMore).toBe(true);
+        expect(first.isCaughtUp).toBe(false);
         // Every update of ticket 1 so far has been returned.
         expected.push(redmine.update(1, 1000));
 
@@ -532,7 +532,6 @@ describe("issue.updated", () => {
         for (let checks = 0; checks < 27; checks += 1) {
             redmine.now += 60;
             const result = await page(checkUpdated, {}, cursor);
-            expect(result.hasMore).toBe(false);
             expect(result.events.length).toBeLessThanOrEqual(20);
             eventIds.push(...result.events.map(({ eventId }) => eventId));
             cursor = result.cursor;
