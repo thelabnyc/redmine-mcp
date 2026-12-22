@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -22,7 +22,7 @@ export function registerListMyIssuesTool(
             4. Offer to list all assigned issues instead, but wait for confirmation
             IMPORTANT: Always present results directly in your response text so the user
             can see them without expanding tool output.`,
-            inputSchema: {
+            inputSchema: z.object({
                 statusId: z
                     .union([z.number(), z.enum(["open", "closed", "*"])])
                     .optional()
@@ -51,7 +51,7 @@ export function registerListMyIssuesTool(
                     .describe(
                         "Sort field and direction, e.g., 'priority:desc', 'updated_on:desc', 'due_date:asc' (default: priority:desc,updated_on:desc)",
                     ),
-            },
+            }),
         },
         async ({ statusId, projectId, limit, offset, sort }) => {
             try {

@@ -1,15 +1,14 @@
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { McpServer } from "@modelcontextprotocol/server";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
-import { getConfig } from "./config.js";
+import { type Config, getConfig } from "./config.js";
 import { RedmineClient } from "./redmine.js";
 import { registerAllTools } from "./tools/index.js";
 
 /**
  * Creates and configures the Redmine MCP server instance
  */
-export function createServer(): McpServer {
-    const config = getConfig();
+export function createServer(config: Config = getConfig()): McpServer {
     const redmineClient = new RedmineClient(config);
 
     const server = new McpServer({
@@ -23,10 +22,18 @@ export function createServer(): McpServer {
 }
 
 /**
- * Starts the MCP server with stdio transport
+ * Starts the MCP server over stdio, for clients on protocol 2026-07-28 and on
+ * the older revisions. Rejects if the configuration is invalid.
  */
-export async function startServer(): Promise<void> {
-    const server = createServer();
-    const transport = new StdioServerTransport();
-    await server.connect(transport);
+export function startServer(): Promise<void> {
+    return Promise.try(() => {
+        // serveStdio builds the server on the first client message, which is
+        // too late to report a bad configuration.
+        const config = getConfig();
+        serveStdio(() => createServer(config), {
+            onerror: (error) => {
+                console.error("Redmine MCP server error:", error);
+            },
+        });
+    });
 }

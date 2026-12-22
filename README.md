@@ -29,7 +29,7 @@ npm install @thelabnyc/redmine-mcp
 Most MCP hosts can run the published server directly with `npx`:
 
 ```bash
-npx -y @thelabnyc/redmine-mcp@0.5.0
+npx -y @thelabnyc/redmine-mcp@0.6.0
 ```
 
 To install the companion agent skill instructions in a skill-aware runtime:
@@ -40,7 +40,7 @@ npx skills add @thelabnyc/redmine-mcp
 
 The skill tells the agent how to use the Redmine MCP tools safely. The MCP
 server still needs to be configured in your host and launched with
-`npx -y @thelabnyc/redmine-mcp@0.5.0`.
+`npx -y @thelabnyc/redmine-mcp@0.6.0`.
 
 Or clone and build from source:
 
@@ -72,10 +72,11 @@ upload-size settings are optional:
 
 ## Usage with MCP Hosts
 
+The server speaks MCP protocol revision 2026-07-28 as well as the older ones.
 Most MCP hosts need the same pieces:
 
 - command: `npx`
-- args: `["-y", "@thelabnyc/redmine-mcp@0.5.0"]`
+- args: `["-y", "@thelabnyc/redmine-mcp@0.6.0"]`
 - environment: `REDMINE_URL` and `REDMINE_API_KEY`
 
 The packaged `.mcp.npm.json` uses `${REDMINE_URL}` and
@@ -96,7 +97,7 @@ Create or edit `.claude/settings.json` in your project:
     "mcpServers": {
         "redmine": {
             "command": "npx",
-            "args": ["-y", "@thelabnyc/redmine-mcp@0.5.0"],
+            "args": ["-y", "@thelabnyc/redmine-mcp@0.6.0"],
             "env": {
                 "REDMINE_URL": "https://your-instance.plan.io",
                 "REDMINE_API_KEY": "your-api-key-here"
@@ -115,7 +116,7 @@ Add to `~/.claude.json` to make available across all projects:
     "mcpServers": {
         "redmine": {
             "command": "npx",
-            "args": ["-y", "@thelabnyc/redmine-mcp@0.5.0"],
+            "args": ["-y", "@thelabnyc/redmine-mcp@0.6.0"],
             "env": {
                 "REDMINE_URL": "https://your-instance.plan.io",
                 "REDMINE_API_KEY": "your-api-key-here"
@@ -135,7 +136,7 @@ Add the server to `opencode.json` or `opencode.jsonc`:
     "mcp": {
         "redmine": {
             "type": "local",
-            "command": ["npx", "-y", "@thelabnyc/redmine-mcp@0.5.0"],
+            "command": ["npx", "-y", "@thelabnyc/redmine-mcp@0.6.0"],
             "enabled": true,
             "environment": {
                 "REDMINE_URL": "https://your-instance.plan.io",

@@ -11,6 +11,10 @@ version_scheme = "semver"
 version_files = [
     "package.json:version",
     "src/server.ts:version",
+    "README.md:@thelabnyc/redmine-mcp@",
+    ".mcp.npm.json:@thelabnyc/redmine-mcp@",
+    ".claude-plugin/plugin.json:\"version\":",
+    ".codex-plugin/plugin.json:\"version\":",
 ]
 pre_bump_hooks = [
     "npm i",

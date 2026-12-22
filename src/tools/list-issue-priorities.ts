@@ -1,4 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
 
@@ -12,7 +13,7 @@ export function registerListIssuePrioritiesTool(
             title: "List Issue Priorities",
             description:
                 "List all available issue priorities in Redmine. Returns priority IDs, names, and which one is the default. Use this to find valid priority IDs when creating or updating issues.",
-            inputSchema: {},
+            inputSchema: z.object({}),
         },
         async () => {
             try {

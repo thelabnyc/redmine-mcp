@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -18,7 +18,7 @@ export function registerListProjectsTool(
             user can see them without expanding tool output. If the user asks for
             specific projects (e.g., "list sks projects"), filter the results to show
             only matching projects.`,
-            inputSchema: {
+            inputSchema: z.object({
                 limit: z
                     .number()
                     .optional()
@@ -29,7 +29,7 @@ export function registerListProjectsTool(
                     .number()
                     .optional()
                     .describe("Number of projects to skip for pagination"),
-            },
+            }),
         },
         async ({ limit, offset }) => {
             try {

@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -13,7 +13,7 @@ export function registerListQueriesTool(
             title: "List Saved Queries",
             description:
                 "List saved Redmine issue queries visible to the current user. Returns query IDs, names, visibility, optional project IDs, and pagination metadata.",
-            inputSchema: {
+            inputSchema: z.object({
                 limit: z
                     .number()
                     .optional()
@@ -22,7 +22,7 @@ export function registerListQueriesTool(
                     .number()
                     .optional()
                     .describe("Number of saved queries to skip"),
-            },
+            }),
         },
         async ({ limit, offset }) => {
             try {

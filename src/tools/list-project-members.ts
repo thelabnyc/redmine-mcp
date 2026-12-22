@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -13,7 +13,7 @@ export function registerListProjectMembersTool(
             title: "List Project Members",
             description:
                 "List all members of a Redmine project. Returns users and groups with their roles. Use this to find user IDs for assigning issues.",
-            inputSchema: {
+            inputSchema: z.object({
                 projectId: z
                     .string()
                     .describe(
@@ -29,7 +29,7 @@ export function registerListProjectMembersTool(
                     .number()
                     .optional()
                     .describe("Number of members to skip for pagination"),
-            },
+            }),
         },
         async ({ projectId, limit, offset }) => {
             try {

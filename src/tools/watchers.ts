@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -17,12 +17,12 @@ export function registerWatcherTools(
             title: "Add Redmine Issue Watcher",
             description:
                 "Add a watcher to a Redmine issue. IMPORTANT: Before calling this tool, you MUST present the user with the target issue and watcher user you plan to add and get their explicit confirmation.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueId: issueIdInputSchema.describe(
                     "Issue ID (e.g., '#12345', '12345', or 12345)",
                 ),
                 userId: userIdSchema,
-            },
+            }),
         },
         async ({ issueId, userId }) => {
             try {
@@ -79,12 +79,12 @@ export function registerWatcherTools(
             title: "Remove Redmine Issue Watcher",
             description:
                 "Remove a watcher from a Redmine issue. IMPORTANT: Before calling this tool, you MUST present the user with the target issue and watcher user you plan to remove and get their explicit confirmation.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueId: issueIdInputSchema.describe(
                     "Issue ID (e.g., '#12345', '12345', or 12345)",
                 ),
                 userId: userIdSchema,
-            },
+            }),
         },
         async ({ issueId, userId }) => {
             try {

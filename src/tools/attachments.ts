@@ -2,7 +2,7 @@ import { mkdtemp, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { Config } from "../config.js";
@@ -92,9 +92,9 @@ export function registerAttachmentTools(
             title: "Get Redmine Attachment",
             description:
                 "Fetch metadata for a Redmine attachment by ID. Returns the attachment JSON from Redmine.",
-            inputSchema: {
+            inputSchema: z.object({
                 attachmentId: attachmentIdSchema,
-            },
+            }),
         },
         async ({ attachmentId }) => {
             try {
@@ -131,7 +131,7 @@ export function registerAttachmentTools(
             title: "Attach File to Redmine Issue",
             description:
                 "Upload a local file to Redmine and attach it to an issue. IMPORTANT: Before calling this tool, you MUST present the user with a human-readable summary of the file path, target issue, filename, description, content type, notes, and private-notes setting, then get their explicit confirmation before proceeding.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueId: z
                     .union([z.string(), z.number()])
                     .describe("Issue ID (e.g., '#12345' or '12345')"),
@@ -158,7 +158,7 @@ export function registerAttachmentTools(
                     .boolean()
                     .optional()
                     .describe("Make the issue note private"),
-            },
+            }),
         },
         async ({
             issueId,
@@ -242,9 +242,9 @@ export function registerAttachmentTools(
             title: "Download Redmine Attachment",
             description:
                 "Fetch Redmine attachment metadata, download its binary content_url, and save it to a generated OS temp directory using the Redmine filename.",
-            inputSchema: {
+            inputSchema: z.object({
                 attachmentId: attachmentIdSchema,
-            },
+            }),
         },
         async ({ attachmentId }) => {
             try {
@@ -313,10 +313,10 @@ export function registerAttachmentTools(
             title: "Update Redmine Attachment",
             description:
                 "Update a Redmine attachment description. IMPORTANT: Before calling this tool, you MUST present the user with a human-readable summary of the attachment ID and new description, then get their explicit confirmation before proceeding.",
-            inputSchema: {
+            inputSchema: z.object({
                 attachmentId: attachmentIdSchema,
                 description: z.string().describe("New attachment description"),
-            },
+            }),
         },
         async ({ attachmentId, description }) => {
             try {
@@ -356,9 +356,9 @@ export function registerAttachmentTools(
             title: "Delete Redmine Attachment",
             description:
                 "Delete a Redmine attachment by ID. IMPORTANT: Before calling this tool, you MUST present the user with a human-readable summary of the attachment ID and that the attachment will be deleted, then get their explicit confirmation before proceeding.",
-            inputSchema: {
+            inputSchema: z.object({
                 attachmentId: attachmentIdSchema,
-            },
+            }),
         },
         async ({ attachmentId }) => {
             try {
