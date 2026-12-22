@@ -172,6 +172,115 @@ describe("update-issue tool", () => {
         }
     });
 
+    describe("tags", () => {
+        const okResponse = (body: unknown) => ({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve(body),
+        });
+
+        const issueWithTags = (tags: string[]) =>
+            okResponse({
+                issue: {
+                    ...sampleIssueResponse.issue,
+                    tags: tags.map((id) => ({ id })),
+                },
+            });
+
+        it.each([
+            {
+                name: "adds a tag and keeps the others",
+                current: ["recurring", "urgent"],
+                args: { addTags: ["ready"] },
+                sent: "recurring urgent ready",
+            },
+            {
+                name: "removes a tag and keeps the others",
+                current: ["recurring", "ready"],
+                args: { removeTags: ["ready"] },
+                sent: "recurring",
+            },
+            {
+                name: "sends an empty list when the last tag is removed",
+                current: ["ready"],
+                args: { removeTags: ["ready"] },
+                sent: "",
+            },
+            {
+                name: "does not repeat a tag the issue already has",
+                current: ["ready", "ready"],
+                args: { addTags: ["ready"] },
+                sent: "ready",
+            },
+        ])("$name", async ({ current, args, sent }) => {
+            mockFetch
+                .mockResolvedValueOnce(issueWithTags(current))
+                .mockResolvedValueOnce(okResponse({}))
+                .mockResolvedValueOnce(issueWithTags(sent.split(" ")));
+
+            const { client, cleanup } = await createTestClientServer();
+
+            try {
+                const result = (await client.callTool({
+                    name: "update-issue",
+                    arguments: { issueId: "12345", ...args },
+                })) as ToolResult;
+
+                expect(result.isError).toBeFalsy();
+                const [, putOptions] = mockFetch.mock.calls[1] as [
+                    string,
+                    RequestInit,
+                ];
+                expect(putOptions.method).toBe("PUT");
+                const body = JSON.parse(
+                    putOptions.body as string,
+                ) as IssueRequestBody;
+                expect(body.issue).toEqual({ tags: sent });
+            } finally {
+                await cleanup();
+            }
+        });
+
+        it("writes nothing when the server returns no tags field", async () => {
+            mockFetch.mockResolvedValueOnce(okResponse(sampleIssueResponse));
+
+            const { client, cleanup } = await createTestClientServer();
+
+            try {
+                const result = (await client.callTool({
+                    name: "update-issue",
+                    arguments: {
+                        issueId: "12345",
+                        statusId: 2,
+                        addTags: ["ready"],
+                    },
+                })) as ToolResult;
+
+                expect(result.isError).toBe(true);
+                expect(getTextContent(result)).toContain("redmine_tagging");
+                expect(mockFetch).toHaveBeenCalledTimes(1);
+            } finally {
+                await cleanup();
+            }
+        });
+
+        it("rejects a tag that the plugin would split", async () => {
+            const { client, cleanup } = await createTestClientServer();
+
+            try {
+                const result = (await client.callTool({
+                    name: "update-issue",
+                    arguments: { issueId: "12345", addTags: ["two words"] },
+                })) as ToolResult;
+
+                expect(result.isError).toBe(true);
+                expect(mockFetch).not.toHaveBeenCalled();
+            } finally {
+                await cleanup();
+            }
+        });
+    });
+
     it("updates multiple fields", async () => {
         mockFetch
             .mockResolvedValueOnce({

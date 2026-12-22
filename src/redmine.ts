@@ -200,6 +200,11 @@ export interface RedmineRelation {
     delay?: number | null;
 }
 
+/** Tag from the redmine_tagging plugin. `id` holds the tag's name. */
+export interface RedmineTag {
+    id: string;
+}
+
 /** Data from Redmine Agile plugin. Only present if plugin is installed. */
 export interface RedmineAgileData {
     story_points?: number | null;
@@ -234,6 +239,7 @@ export interface RedmineIssue {
     relations?: RedmineRelation[];
     children?: RedmineIssue[];
     agile_data_attributes?: RedmineAgileData;
+    tags?: RedmineTag[];
 }
 
 export interface GetIssueOptions {
@@ -272,6 +278,7 @@ export interface UpdateIssueData {
     estimated_hours?: number;
     notes?: string;
     private_notes?: boolean;
+    tags?: string; // Space-separated; replaces every tag on the issue
     custom_fields?: Array<{ id: number; value: string | string[] }>;
 }
 
@@ -524,6 +531,7 @@ export interface ListIssuesOptions {
     parentId?: number;
     createdOn?: string;
     updatedOn?: string;
+    tag?: string;
     customFields?: Array<{ id: number; value: string }>;
     queryId?: number;
     includeAttachments?: boolean;
@@ -1529,6 +1537,9 @@ export class RedmineClient {
         }
         if (options.updatedOn !== undefined) {
             params.set("updated_on", options.updatedOn);
+        }
+        if (options.tag !== undefined) {
+            params.set("tags", options.tag);
         }
         for (const customField of options.customFields ?? []) {
             params.set(`cf_${customField.id}`, customField.value);

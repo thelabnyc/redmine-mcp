@@ -132,6 +132,29 @@ describe("list-issues tool", () => {
         }
     });
 
+    it("filters by tag", async () => {
+        mockFetch.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: () => Promise.resolve(sampleIssuesResponse),
+        });
+
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            await client.callTool({
+                name: "list-issues",
+                arguments: { tag: "ready", assignedToId: "me" },
+            });
+
+            const { searchParams } = getCalledUrl();
+            expect(searchParams.get("tags")).toBe("ready");
+            expect(searchParams.get("assigned_to_id")).toBe("me");
+        } finally {
+            await cleanup();
+        }
+    });
+
     it("serializes ordinary filters", async () => {
         mockFetch.mockResolvedValueOnce({
             ok: true,

@@ -1,3 +1,13 @@
+import * as z from "zod";
+
+/** A single tag name. The tagging plugin splits its input on the excluded characters. */
+export const tagSchema = z
+    .string()
+    .regex(
+        /^[^#"'\s,\\]+$/,
+        "Must be one tag, without spaces, commas, quotes, backslashes or #",
+    );
+
 type ParseNumericIdResult =
     | { success: true; numericId: number }
     | { success: false; error: string };
