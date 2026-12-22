@@ -238,7 +238,7 @@ describe("update-issue tool", () => {
                     putOptions.body as string,
                 ) as IssueRequestBody;
                 expect(body.issue).toEqual({ tags: sent });
-                expect(Object.keys(parseUpdateResult(result))).toEqual([
+                expect(Object.keys(parseUpdateResult(result)).sort()).toEqual([
                     "issue",
                     "journalPagination",
                 ]);
@@ -571,7 +571,7 @@ describe("update-issue tool", () => {
             // Verify response includes both
             expect(result.isError).toBeFalsy();
             const data = parseUpdateResult(result);
-            expect(Object.keys(data)).toEqual([
+            expect(Object.keys(data).sort()).toEqual([
                 "issue",
                 "journalPagination",
                 "time_entry",

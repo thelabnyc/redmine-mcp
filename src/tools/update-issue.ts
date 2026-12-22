@@ -48,11 +48,9 @@ function describeTagsError(
     const notAdded = addTags.filter((tag) => !savedTags.includes(tag));
     const notRemoved = removeTags.filter((tag) => savedTags.includes(tag));
     const problems = [
-        ...(notAdded.length > 0 ? [`not added: ${notAdded.join(", ")}`] : []),
-        ...(notRemoved.length > 0
-            ? [`not removed: ${notRemoved.join(", ")}`]
-            : []),
-    ];
+        notAdded.length > 0 && `not added: ${notAdded.join(", ")}`,
+        notRemoved.length > 0 && `not removed: ${notRemoved.join(", ")}`,
+    ].filter(Boolean);
     return problems.length > 0
         ? `The issue was updated, but some tag changes did not take effect (${problems.join("; ")}). Names are compared exactly, including letter case.`
         : undefined;
@@ -251,17 +249,15 @@ export function registerUpdateIssueTool(
                     updateData.custom_fields = customFields;
 
                 const changesTags = addTags.length > 0 || removeTags.length > 0;
-                let removeTagsNotFound: string[] = [];
-                if (changesTags) {
-                    const merged = await mergeTags(
-                        redmineClient,
-                        numericId,
-                        addTags,
-                        removeTags,
-                    );
-                    updateData.tags = merged.tags;
-                    removeTagsNotFound = merged.removeTagsNotFound;
-                }
+                const merged = changesTags
+                    ? await mergeTags(
+                          redmineClient,
+                          numericId,
+                          addTags,
+                          removeTags,
+                      )
+                    : undefined;
+                updateData.tags = merged?.tags;
 
                 // Update the issue
                 await redmineClient.saveIssue(numericId, updateData);
@@ -314,33 +310,24 @@ export function registerUpdateIssueTool(
                     }
                 }
 
-                // Build response
-                const response: Record<string, unknown> = {
+                // JSON.stringify leaves out the fields that are undefined
+                const response = {
                     issue: updatedIssue?.issue,
                     journalPagination: updatedIssue?.journalPagination,
+                    issue_error: issueError,
+                    time_entry: timeEntry,
+                    time_entry_error: timeEntryError,
+                    remove_tags_not_found: merged?.removeTagsNotFound.length
+                        ? merged.removeTagsNotFound
+                        : undefined,
+                    tags_error: changesTags
+                        ? describeTagsError(
+                              addTags,
+                              removeTags,
+                              updatedIssue && getTagNames(updatedIssue.issue),
+                          )
+                        : undefined,
                 };
-                if (issueError) {
-                    response.issue_error = issueError;
-                }
-                if (timeEntry) {
-                    response.time_entry = timeEntry;
-                }
-                if (timeEntryError) {
-                    response.time_entry_error = timeEntryError;
-                }
-                if (removeTagsNotFound.length > 0) {
-                    response.remove_tags_not_found = removeTagsNotFound;
-                }
-                const tagsError = changesTags
-                    ? describeTagsError(
-                          addTags,
-                          removeTags,
-                          updatedIssue && getTagNames(updatedIssue.issue),
-                      )
-                    : undefined;
-                if (tagsError) {
-                    response.tags_error = tagsError;
-                }
 
                 return {
                     content: [

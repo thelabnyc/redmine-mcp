@@ -203,10 +203,9 @@ export interface RedmineRelation {
 }
 
 /** Tag from the redmine_tagging plugin. `id` holds the tag's name. */
-const redmineTagSchema = z.object({ id: z.string() });
-const redmineTagListSchema = z.array(redmineTagSchema);
+const redmineTagListSchema = z.array(z.object({ id: z.string() }));
 
-export type RedmineTag = z.infer<typeof redmineTagSchema>;
+export type RedmineTag = z.infer<typeof redmineTagListSchema>[number];
 
 export const TAGS_UNAVAILABLE_MESSAGE =
     "This Redmine server does not return issue tags the way the redmine_tagging plugin does. The plugin may not be installed.";
