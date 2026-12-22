@@ -402,29 +402,31 @@ Update a Redmine issue. Can change fields, add notes, and log time spent.
 
 **Parameters:**
 
-| Parameter        | Type    | Required | Description                                               |
-| ---------------- | ------- | -------- | --------------------------------------------------------- |
-| `issueId`        | string  | Yes      | Issue ID (e.g., `#12345` or `12345`)                      |
-| `subject`        | string  | No       | New issue subject/title                                   |
-| `description`    | string  | No       | New issue description                                     |
-| `statusId`       | number  | No       | Status ID to set                                          |
-| `priorityId`     | number  | No       | Priority ID to set                                        |
-| `assignedToId`   | number  | No       | User ID to assign (use 0 to unassign)                     |
-| `trackerId`      | number  | No       | Tracker ID to set                                         |
-| `parentIssueId`  | number  | No       | Parent issue ID                                           |
-| `fixedVersionId` | number  | No       | Fixed version ID to set                                   |
-| `categoryId`     | number  | No       | Issue category ID to set                                  |
-| `startDate`      | string  | No       | Start date (YYYY-MM-DD format)                            |
-| `dueDate`        | string  | No       | Due date (YYYY-MM-DD format)                              |
-| `doneRatio`      | number  | No       | Percent done (0-100)                                      |
-| `estimatedHours` | number  | No       | Estimated hours for the issue                             |
-| `notes`          | string  | No       | Comment/note to add to the issue journal                  |
-| `privateNotes`   | boolean | No       | Make the notes private                                    |
-| `logHours`       | number  | No       | Hours to log as a time entry                              |
-| `logActivityId`  | number  | No       | Activity ID for time entry (uses default if omitted)      |
-| `logComments`    | string  | No       | Comments for the time entry                               |
-| `logSpentOn`     | string  | No       | Date for time entry (YYYY-MM-DD, defaults to today)       |
-| `customFields`   | array   | No       | Custom field values (see [Custom Fields](#custom-fields)) |
+| Parameter        | Type    | Required | Description                                                 |
+| ---------------- | ------- | -------- | ----------------------------------------------------------- |
+| `issueId`        | string  | Yes      | Issue ID (e.g., `#12345` or `12345`)                        |
+| `subject`        | string  | No       | New issue subject/title                                     |
+| `description`    | string  | No       | New issue description                                       |
+| `statusId`       | number  | No       | Status ID to set                                            |
+| `priorityId`     | number  | No       | Priority ID to set                                          |
+| `assignedToId`   | number  | No       | User ID to assign (use 0 to unassign)                       |
+| `trackerId`      | number  | No       | Tracker ID to set                                           |
+| `parentIssueId`  | number  | No       | Parent issue ID                                             |
+| `fixedVersionId` | number  | No       | Fixed version ID to set                                     |
+| `categoryId`     | number  | No       | Issue category ID to set                                    |
+| `startDate`      | string  | No       | Start date (YYYY-MM-DD format)                              |
+| `dueDate`        | string  | No       | Due date (YYYY-MM-DD format)                                |
+| `doneRatio`      | number  | No       | Percent done (0-100)                                        |
+| `estimatedHours` | number  | No       | Estimated hours for the issue                               |
+| `notes`          | string  | No       | Comment/note to add to the issue journal                    |
+| `privateNotes`   | boolean | No       | Make the notes private                                      |
+| `addTags`        | array   | No       | Tags to add, keeping the others (redmine_tagging plugin)    |
+| `removeTags`     | array   | No       | Tags to remove, keeping the others (redmine_tagging plugin) |
+| `logHours`       | number  | No       | Hours to log as a time entry                                |
+| `logActivityId`  | number  | No       | Activity ID for time entry (uses default if omitted)        |
+| `logComments`    | string  | No       | Comments for the time entry                                 |
+| `logSpentOn`     | string  | No       | Date for time entry (YYYY-MM-DD, defaults to today)         |
+| `customFields`   | array   | No       | Custom field values (see [Custom Fields](#custom-fields))   |
 
 **Example prompt:**
 
@@ -565,6 +567,7 @@ List Redmine issues using general issue filters. This calls Redmine `GET /issues
 | `parentId`           | number        | No       | Filter by parent issue ID                           |
 | `createdOn`          | string        | No       | Redmine `created_on` filter expression              |
 | `updatedOn`          | string        | No       | Redmine `updated_on` filter expression              |
+| `tag`                | string        | No       | Filter by one tag (redmine_tagging plugin)          |
 | `customFields`       | array         | No       | Custom field filters, serialized as `cf_<id>=value` |
 | `queryId`            | number        | No       | Saved query ID; use `list-queries` to discover IDs  |
 | `includeAttachments` | boolean       | No       | Include issue attachments                           |

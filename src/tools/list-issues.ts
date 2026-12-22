@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
+import { tagSchema } from "./utils.js";
 
 export function registerListIssuesTool(
     server: McpServer,
@@ -52,6 +53,11 @@ export function registerListIssuesTool(
                     .string()
                     .optional()
                     .describe("Filter by Redmine updated_on expression"),
+                tag: tagSchema
+                    .optional()
+                    .describe(
+                        "Filter by one tag, e.g. 'recurring'. Requires the redmine_tagging plugin.",
+                    ),
                 customFields: z
                     .array(z.object({ id: z.number(), value: z.string() }))
                     .optional()
@@ -97,6 +103,7 @@ export function registerListIssuesTool(
             parentId,
             createdOn,
             updatedOn,
+            tag,
             customFields,
             queryId,
             includeAttachments,
@@ -115,6 +122,7 @@ export function registerListIssuesTool(
                     parentId,
                     createdOn,
                     updatedOn,
+                    tag,
                     customFields,
                     queryId,
                     includeAttachments,

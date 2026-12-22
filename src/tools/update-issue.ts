@@ -2,7 +2,28 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import * as z from "zod";
 
 import type { RedmineClient, UpdateIssueData } from "../redmine.js";
-import { parseIssueId } from "./utils.js";
+import { parseIssueId, tagSchema } from "./utils.js";
+
+/**
+ * Work out the full tag list to send. Redmine replaces every tag on the issue
+ * with the list it is given, so the current tags have to be read first.
+ */
+async function mergeTags(
+    redmineClient: RedmineClient,
+    issueId: number,
+    addTags: string[],
+    removeTags: string[],
+): Promise<string> {
+    const { issue } = await redmineClient.getIssue(issueId);
+    if (issue.tags === undefined) {
+        throw new Error(
+            "This Redmine server returns no tags for issues. The redmine_tagging plugin may not be installed.",
+        );
+    }
+    const tags = new Set([...issue.tags.map((tag) => tag.id), ...addTags]);
+    for (const tag of removeTags) tags.delete(tag);
+    return [...tags].join(" ");
+}
 
 export function registerUpdateIssueTool(
     server: McpServer,
@@ -77,6 +98,18 @@ export function registerUpdateIssueTool(
                     .boolean()
                     .optional()
                     .describe("Make the notes private (default false)"),
+                addTags: z
+                    .array(tagSchema)
+                    .optional()
+                    .describe(
+                        "Tags to add. The issue's other tags are kept. Requires the redmine_tagging plugin.",
+                    ),
+                removeTags: z
+                    .array(tagSchema)
+                    .optional()
+                    .describe(
+                        "Tags to remove. The issue's other tags are kept. Requires the redmine_tagging plugin.",
+                    ),
                 // Time logging
                 logHours: z
                     .number()
@@ -133,6 +166,8 @@ export function registerUpdateIssueTool(
             estimatedHours,
             notes,
             privateNotes,
+            addTags,
+            removeTags,
             logHours,
             logActivityId,
             logComments,
@@ -181,6 +216,15 @@ export function registerUpdateIssueTool(
                     updateData.private_notes = privateNotes;
                 if (customFields !== undefined)
                     updateData.custom_fields = customFields;
+
+                if (addTags?.length || removeTags?.length) {
+                    updateData.tags = await mergeTags(
+                        redmineClient,
+                        numericId,
+                        addTags ?? [],
+                        removeTags ?? [],
+                    );
+                }
 
                 // Update the issue
                 const updatedIssue = await redmineClient.updateIssue(

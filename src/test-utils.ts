@@ -52,6 +52,7 @@ export interface IssueRequestBody {
         estimated_hours?: number;
         notes?: string;
         private_notes?: boolean;
+        tags?: string;
         custom_fields?: Array<{ id: number; value: string | string[] }>;
     };
 }
