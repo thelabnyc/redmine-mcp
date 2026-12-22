@@ -1,5 +1,9 @@
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import {
+    Client,
+    InMemoryTransport,
+    StreamableHTTPClientTransport,
+} from "@modelcontextprotocol/client";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import { type Mock, vi } from "vitest";
 
 import type {
@@ -89,8 +93,11 @@ export interface TimeEntryRequestBody {
     };
 }
 
+export const MODERN_PROTOCOL_VERSION = "2026-07-28";
+
 /**
- * Helper to create connected client-server pair for testing
+ * Helper to create connected client-server pair for testing. The linked pair
+ * only speaks the 2025-era protocol; see createModernTestClient for 2026-07-28.
  */
 export async function createTestClientServer() {
     const server = createServer();
@@ -108,6 +115,31 @@ export async function createTestClientServer() {
     ]);
 
     return { client, server, cleanup: () => client.close() };
+}
+
+/**
+ * Helper to create a client connected in-process over protocol 2026-07-28
+ */
+export async function createModernTestClient() {
+    const handler = createMcpHandler(() => createServer());
+    const client = new Client(
+        { name: "test-client", version: "1.0.0" },
+        { versionNegotiation: { mode: { pin: MODERN_PROTOCOL_VERSION } } },
+    );
+
+    await client.connect(
+        new StreamableHTTPClientTransport(new URL("http://test.local/mcp"), {
+            fetch: (url, init) => handler.fetch(new Request(url, init)),
+        }),
+    );
+
+    return {
+        client,
+        cleanup: async () => {
+            await client.close();
+            await handler.close();
+        },
+    };
 }
 
 export function getTextContent(result: ToolResult): string {

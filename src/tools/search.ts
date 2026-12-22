@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -13,7 +13,7 @@ export function registerSearchTool(
             title: "Search Redmine",
             description:
                 "Search Redmine globally across issues, projects, wiki pages, attachments, and other supported content types.",
-            inputSchema: {
+            inputSchema: z.object({
                 query: z
                     .string()
                     .describe("Search query. Sent to Redmine as q."),
@@ -60,7 +60,7 @@ export function registerSearchTool(
                     .number()
                     .optional()
                     .describe("Number of search results to skip."),
-            },
+            }),
         },
         async ({
             query,

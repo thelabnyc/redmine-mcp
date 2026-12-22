@@ -1,4 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
 
@@ -12,7 +13,7 @@ export function registerListTrackersTool(
             title: "List Trackers",
             description:
                 "List all available trackers in Redmine. Returns tracker IDs, names, default statuses, and enabled fields. Use this to find valid tracker IDs when creating or updating issues.",
-            inputSchema: {},
+            inputSchema: z.object({}),
         },
         async () => {
             try {

@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -14,7 +14,7 @@ export function registerGetIssueTool(
             title: "Get Redmine Issue",
             description:
                 "Fetch details about a Redmine issue by ID. Returns issue information including subject, description, status, priority, assignee, and change history (journals). Journals are paginated - use journalLimit and journalOffset to fetch more. IMPORTANT: Keep journalLimit at 10 or less to avoid response truncation. Fetch journals in small batches.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueId: z
                     .string()
                     .describe("Issue ID (e.g., '#12345' or '12345')"),
@@ -46,7 +46,7 @@ export function registerGetIssueTool(
                     .describe(
                         "Number of journal entries to skip for pagination (default 0)",
                     ),
-            },
+            }),
         },
         async ({
             issueId,

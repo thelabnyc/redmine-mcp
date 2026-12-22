@@ -21,6 +21,7 @@
     "build": "tsc --noEmit false",
     "lint": "eslint ./src",
     "start": "./cli.js",
+    "pretest": "npm run build",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -28,10 +29,11 @@
     "redmine-mcp": "dist/cli.js"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.0.0",
+    "@modelcontextprotocol/server": "2.6.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@thelabnyc/standards": "^0.7.0",
     "@tsconfig/node-lts": "^26.0.0",
     "@types/node": "^26.0.0",

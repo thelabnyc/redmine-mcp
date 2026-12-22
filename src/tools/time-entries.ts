@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type {
@@ -102,7 +102,7 @@ export function registerTimeEntryTools(
             title: "List Redmine Time Entries",
             description:
                 "List Redmine time entries with optional filters. Returns time entry objects plus pagination metadata.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueId: projectOrIssueIdSchema
                     .optional()
                     .describe("Filter by issue ID"),
@@ -131,7 +131,7 @@ export function registerTimeEntryTools(
                     .number()
                     .optional()
                     .describe("Number of time entries to skip"),
-            },
+            }),
         },
         async ({
             issueId,
@@ -172,9 +172,9 @@ export function registerTimeEntryTools(
             title: "Get Redmine Time Entry",
             description:
                 "Fetch a Redmine time entry by ID. Returns the time entry JSON from Redmine.",
-            inputSchema: {
+            inputSchema: z.object({
                 timeEntryId: timeEntryIdSchema,
-            },
+            }),
         },
         async ({ timeEntryId }) => {
             try {
@@ -269,7 +269,7 @@ export function registerTimeEntryTools(
             title: "Update Redmine Time Entry",
             description:
                 "Update a Redmine time entry. IMPORTANT: Before calling this tool, you MUST present the user with a human-readable summary of the time entry ID, hours, activity, spent date, comments, and custom fields you plan to change, then get their explicit confirmation before proceeding.",
-            inputSchema: {
+            inputSchema: z.object({
                 timeEntryId: timeEntryIdSchema,
                 hours: z.number().optional().describe("Hours to set"),
                 activityId: z.number().optional().describe("Activity ID"),
@@ -278,7 +278,7 @@ export function registerTimeEntryTools(
                     .describe("Spent date (YYYY-MM-DD)"),
                 comments: z.string().optional().describe("Time entry notes"),
                 customFields: customFieldsSchema.optional(),
-            },
+            }),
         },
         async ({
             timeEntryId,
@@ -325,9 +325,9 @@ export function registerTimeEntryTools(
             title: "Delete Redmine Time Entry",
             description:
                 "Delete a Redmine time entry by ID. IMPORTANT: Before calling this tool, you MUST present the user with a human-readable summary of the time entry ID and delete action, then get their explicit confirmation before proceeding.",
-            inputSchema: {
+            inputSchema: z.object({
                 timeEntryId: timeEntryIdSchema,
-            },
+            }),
         },
         async ({ timeEntryId }) => {
             try {
@@ -347,7 +347,7 @@ export function registerTimeEntryTools(
             title: "List Redmine Time Entry Activities",
             description:
                 "List Redmine time entry activities. Use this to discover activity IDs before creating or updating time entries.",
-            inputSchema: {},
+            inputSchema: z.object({}),
         },
         async () => {
             try {

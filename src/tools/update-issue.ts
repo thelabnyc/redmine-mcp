@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient, UpdateIssueData } from "../redmine.js";
@@ -35,7 +35,7 @@ export function registerUpdateIssueTool(
             title: "Update Redmine Issue",
             description:
                 "Update a Redmine issue. Can update fields like status, assignee, fixed version, category, add notes, and optionally log time spent. All parameters except issueId are optional. Use list-trackers, list-issue-priorities, list-issue-statuses, list-project-versions, list-project-issue-categories, and list-project-custom-fields to discover valid field values first. IMPORTANT: Before calling this tool, you MUST present the user with a summary of all issue fields you plan to change and get their explicit confirmation before proceeding. Use human-readable labels (e.g. 'Status: In Progress', 'Fixed version: 1.0.0') in the summary, not raw numeric IDs.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueId: z
                     .string()
                     .describe("Issue ID (e.g., '#12345' or '12345')"),
@@ -147,7 +147,7 @@ export function registerUpdateIssueTool(
                     .describe(
                         "Custom field values. Use list-project-custom-fields to discover available fields.",
                     ),
-            },
+            }),
         },
         async ({
             issueId,

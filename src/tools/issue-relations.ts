@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { CreateIssueRelationData, RedmineClient } from "../redmine.js";
@@ -18,11 +18,11 @@ export function registerIssueRelationTools(
             title: "List Redmine Issue Relations",
             description:
                 "List relation records for a Redmine issue. Use this to inspect links such as relates, blocks, duplicates, precedes, and follows.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueId: issueIdInputSchema.describe(
                     "Source issue ID (e.g., '#12345', '12345', or 12345)",
                 ),
-            },
+            }),
         },
         async ({ issueId }) => {
             try {
@@ -73,13 +73,13 @@ export function registerIssueRelationTools(
             title: "Get Redmine Issue Relation",
             description:
                 "Fetch one Redmine issue relation record by relation ID when you already know the relation ID. Use list-issue-relations first to discover relation IDs for a source issue.",
-            inputSchema: {
+            inputSchema: z.object({
                 relationId: z
                     .number()
                     .int()
                     .positive()
                     .describe("Relation record ID"),
-            },
+            }),
         },
         async ({ relationId }) => {
             try {
@@ -116,7 +116,7 @@ export function registerIssueRelationTools(
             title: "Create Redmine Issue Relation",
             description:
                 "Create a Redmine issue relation. IMPORTANT: Before calling this tool, you MUST present the user with the source issue, target issue, relation type, and delay you plan to set and get their explicit confirmation. Creates one relation record only; for multiple targets, call this tool once per target.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueId: issueIdInputSchema.describe(
                     "Source/from issue ID (e.g., '#12345', '12345', or 12345)",
                 ),
@@ -136,7 +136,7 @@ export function registerIssueRelationTools(
                     .describe(
                         "Delay in days for 'precedes' or 'follows' relations",
                     ),
-            },
+            }),
         },
         async ({ issueId, issueToId, relationType, delay }) => {
             try {
@@ -211,13 +211,13 @@ export function registerIssueRelationTools(
             title: "Delete Redmine Issue Relation",
             description:
                 "Delete a Redmine issue relation record by relation ID. IMPORTANT: Before calling this tool, you MUST present the user with the relation ID and relation details you plan to delete and get their explicit confirmation.",
-            inputSchema: {
+            inputSchema: z.object({
                 relationId: z
                     .number()
                     .int()
                     .positive()
                     .describe("Relation record ID to delete"),
-            },
+            }),
         },
         async ({ relationId }) => {
             try {

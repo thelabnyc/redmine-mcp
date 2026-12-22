@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { CreateIssueData, RedmineClient } from "../redmine.js";
@@ -13,7 +13,7 @@ export function registerCreateIssueTool(
             title: "Create Redmine Issue",
             description:
                 "Create a new Redmine issue. Requires projectId and subject. Use list-trackers, list-issue-priorities, list-issue-statuses, list-project-versions, list-project-issue-categories, and list-project-custom-fields to discover valid field values first. IMPORTANT: Before calling this tool, you MUST present the user with a summary of all the issue fields you plan to set and get their explicit confirmation before proceeding. Use human-readable labels (e.g. 'Priority: High', 'Tracker: Bug') in the summary, not raw numeric IDs.",
-            inputSchema: {
+            inputSchema: z.object({
                 projectId: z
                     .union([z.string(), z.number()])
                     .describe("Project identifier (string slug or numeric ID)"),
@@ -87,7 +87,7 @@ export function registerCreateIssueTool(
                     .describe(
                         "Custom field values. Use list-project-custom-fields to discover available fields.",
                     ),
-            },
+            }),
         },
         async ({
             projectId,

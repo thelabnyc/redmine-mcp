@@ -1,4 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
 
@@ -12,7 +13,7 @@ export function registerWhoamiTool(
             title: "Who Am I",
             description:
                 "Get the current user's account information. Returns the user ID, login, name, email, and other account details. Use this to identify yourself when you need to assign issues to yourself or perform other user-specific actions.",
-            inputSchema: {},
+            inputSchema: z.object({}),
         },
         async () => {
             try {

@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -13,11 +13,11 @@ export function registerListProjectCustomFieldsTool(
             title: "List Project Custom Fields",
             description:
                 "List the custom fields available for issues in a given project. Use this before setting custom fields on create-issue or update-issue to discover valid custom field IDs.",
-            inputSchema: {
+            inputSchema: z.object({
                 projectId: z
                     .union([z.string(), z.number()])
                     .describe("Project identifier (string slug or numeric ID)"),
-            },
+            }),
         },
         async ({ projectId }) => {
             try {

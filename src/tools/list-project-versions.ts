@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -13,11 +13,11 @@ export function registerListProjectVersionsTool(
             title: "List Project Versions",
             description:
                 "List versions for a Redmine project. Use this to find fixed version IDs before setting fixedVersionId on create-issue or update-issue.",
-            inputSchema: {
+            inputSchema: z.object({
                 projectId: z
                     .union([z.string(), z.number()])
                     .describe("Project identifier (string slug or numeric ID)"),
-            },
+            }),
         },
         async ({ projectId }) => {
             try {

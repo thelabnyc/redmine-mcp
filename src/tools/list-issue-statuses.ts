@@ -1,4 +1,5 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
+import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
 
@@ -12,7 +13,7 @@ export function registerListIssueStatusesTool(
             title: "List Issue Statuses",
             description:
                 "List all available issue statuses in Redmine. Returns status IDs, names, and whether they represent a closed state. Use this to find valid status IDs when updating issues.",
-            inputSchema: {},
+            inputSchema: z.object({}),
         },
         async () => {
             try {

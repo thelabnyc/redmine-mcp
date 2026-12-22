@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
 import type { RedmineClient } from "../redmine.js";
@@ -14,7 +14,7 @@ export function registerListIssuesTool(
             title: "List Redmine Issues",
             description:
                 "List Redmine issues with optional filters. Returns full issue objects from Redmine plus pagination metadata. Use list-queries to discover saved query IDs for queryId.",
-            inputSchema: {
+            inputSchema: z.object({
                 issueIds: z
                     .array(z.union([z.string(), z.number()]))
                     .optional()
@@ -92,7 +92,7 @@ export function registerListIssuesTool(
                     .number()
                     .optional()
                     .describe("Number of issues to skip for pagination"),
-            },
+            }),
         },
         async ({
             issueIds,
