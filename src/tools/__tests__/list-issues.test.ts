@@ -227,18 +227,69 @@ describe("list-issues tool", () => {
         }
     });
 
-    it("rejects a tag filter combined with a saved query", async () => {
+    it.each([
+        { issueIds: [123] },
+        { trackerId: 1 },
+        { statusId: "open" },
+        { assignedToId: "me" },
+        { parentId: 77 },
+        { createdOn: ">=2024-01-01" },
+        { updatedOn: ">=2024-01-01" },
+        { tag: "ready" },
+        { customFields: [{ id: 5, value: "client-a" }] },
+        { trackerId: 1, tag: "ready" },
+    ])("rejects a saved query combined with %o", async (filters) => {
         const { client, cleanup } = await createTestClientServer();
 
         try {
             const result = (await client.callTool({
                 name: "list-issues",
-                arguments: { tag: "ready", queryId: 12 },
+                arguments: { ...filters, queryId: 12, projectId: 1 },
             })) as ToolResult;
 
             expect(result.isError).toBe(true);
-            expect(getTextContent(result)).toContain("queryId");
+            expect(getTextContent(result)).toMatch(
+                new RegExp(`filters: ${Object.keys(filters).join(", ")}$`),
+            );
             expect(mockFetch).not.toHaveBeenCalled();
+        } finally {
+            await cleanup();
+        }
+    });
+
+    it("combines a saved query with a project, sorting, paging, and includes", async () => {
+        mockFetch.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: () =>
+                Promise.resolve({ ...sampleIssuesResponse, issues: [] }),
+        });
+
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            const result = (await client.callTool({
+                name: "list-issues",
+                arguments: {
+                    queryId: 12,
+                    projectId: "project-alpha",
+                    includeAttachments: true,
+                    includeRelations: true,
+                    sort: "updated_on:desc",
+                    limit: 10,
+                    offset: 20,
+                },
+            })) as ToolResult;
+
+            expect(result.isError).toBeFalsy();
+            expect(Object.fromEntries(getCalledUrl().searchParams)).toEqual({
+                query_id: "12",
+                project_id: "project-alpha",
+                include: "attachments,relations",
+                sort: "updated_on:desc",
+                limit: "10",
+                offset: "20",
+            });
         } finally {
             await cleanup();
         }
@@ -263,7 +314,6 @@ describe("list-issues tool", () => {
                     statusId: "open",
                     assignedToId: "me",
                     parentId: 77,
-                    queryId: 12,
                     sort: "updated_on:desc",
                     limit: 10,
                     offset: 20,
@@ -277,7 +327,6 @@ describe("list-issues tool", () => {
             expect(url.searchParams.get("status_id")).toBe("open");
             expect(url.searchParams.get("assigned_to_id")).toBe("me");
             expect(url.searchParams.get("parent_id")).toBe("77");
-            expect(url.searchParams.get("query_id")).toBe("12");
             expect(url.searchParams.get("sort")).toBe("updated_on:desc");
             expect(url.searchParams.get("limit")).toBe("10");
             expect(url.searchParams.get("offset")).toBe("20");

@@ -56,7 +56,7 @@ export function registerListIssuesTool(
                 tag: tagSchema
                     .optional()
                     .describe(
-                        "Filter by one tag, e.g. 'recurring'. Requires the redmine_tagging plugin. Cannot be combined with queryId.",
+                        "Filter by one tag, e.g. 'recurring'. Requires the redmine_tagging plugin.",
                     ),
                 customFields: z
                     .array(z.object({ id: z.number(), value: z.string() }))
@@ -68,7 +68,7 @@ export function registerListIssuesTool(
                     .number()
                     .optional()
                     .describe(
-                        "Saved query ID. Use list-queries to discover available IDs.",
+                        "Saved query ID. Use list-queries to discover available IDs. Can only be combined with projectId, since Redmine ignores the other filters.",
                     ),
                 includeAttachments: z
                     .boolean()

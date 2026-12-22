@@ -560,7 +560,7 @@ List issues assigned to the current user, with optional filtering and sorting.
 
 ### list-issues
 
-List Redmine issues using general issue filters. This calls Redmine `GET /issues.json` and returns full issue objects plus `total_count`, `offset`, and `limit` metadata. Use `list-queries` to discover saved query IDs for the `queryId` parameter.
+List Redmine issues using general issue filters. This calls Redmine `GET /issues.json` and returns full issue objects plus `total_count`, `offset`, and `limit` metadata. Use `list-queries` to discover saved query IDs for the `queryId` parameter. A saved query can only be combined with `projectId`, since Redmine ignores the other filters.
 
 **Parameters:**
 
@@ -574,9 +574,9 @@ List Redmine issues using general issue filters. This calls Redmine `GET /issues
 | `parentId`           | number        | No       | Filter by parent issue ID                           |
 | `createdOn`          | string        | No       | Redmine `created_on` filter expression              |
 | `updatedOn`          | string        | No       | Redmine `updated_on` filter expression              |
-| `tag`                | string        | No       | Tag (redmine_tagging plugin); not with `queryId`    |
+| `tag`                | string        | No       | Filter by one tag (redmine_tagging plugin)          |
 | `customFields`       | array         | No       | Custom field filters, serialized as `cf_<id>=value` |
-| `queryId`            | number        | No       | Saved query ID; use `list-queries` to discover IDs  |
+| `queryId`            | number        | No       | Saved query ID; combines only with `projectId`      |
 | `includeAttachments` | boolean       | No       | Include issue attachments                           |
 | `includeRelations`   | boolean       | No       | Include issue relations                             |
 | `sort`               | string        | No       | Sort order, e.g. `updated_on:desc`                  |

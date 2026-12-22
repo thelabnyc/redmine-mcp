@@ -556,6 +556,18 @@ export interface ListIssuesOptions {
     offset?: number;
 }
 
+const optionsAllowedWithQuery: ReadonlySet<string> = new Set<
+    keyof ListIssuesOptions
+>([
+    "queryId",
+    "projectId",
+    "includeAttachments",
+    "includeRelations",
+    "sort",
+    "limit",
+    "offset",
+]);
+
 export interface ListIssuesResult {
     issues: RedmineIssue[];
     total_count: number;
@@ -1529,10 +1541,16 @@ export class RedmineClient {
     async listIssues(
         options: ListIssuesOptions = {},
     ): Promise<ListIssuesResult> {
-        if (options.tag !== undefined && options.queryId !== undefined) {
-            throw new Error(
-                "Redmine ignores the tag filter when a saved query is used. Pass either tag or queryId, not both.",
-            );
+        if (options.queryId !== undefined) {
+            const ignoredFilters = Object.entries(options)
+                .filter(([, value]) => value !== undefined)
+                .map(([name]) => name)
+                .filter((name) => !optionsAllowedWithQuery.has(name));
+            if (ignoredFilters.length > 0) {
+                throw new Error(
+                    `A saved query can only be combined with a project, since Redmine ignores the other filters: ${ignoredFilters.join(", ")}`,
+                );
+            }
         }
 
         const params = new URLSearchParams();
