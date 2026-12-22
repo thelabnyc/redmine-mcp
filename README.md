@@ -72,6 +72,7 @@ upload-size settings are optional:
 
 ## Usage with MCP Hosts
 
+The server speaks MCP protocol revision 2026-07-28 as well as the older ones.
 Most MCP hosts need the same pieces:
 
 - command: `npx`

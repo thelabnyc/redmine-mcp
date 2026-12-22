@@ -56,4 +56,19 @@ describe("built CLI over stdio", () => {
             "REDMINE_URL environment variable is required",
         );
     });
+
+    it("logs SDK errors after startup to stderr", () => {
+        const { stdout, stderr } = spawnSync(process.execPath, [cliPath], {
+            env: {
+                REDMINE_URL: "https://test.redmine.com",
+                REDMINE_API_KEY: "test-api-key",
+            },
+            input: '{"jsonrpc":"2.0","id":1,"result":{}}\n',
+            encoding: "utf8",
+            timeout: 5000,
+        });
+
+        expect(stdout).toBe("");
+        expect(stderr).toContain("Redmine MCP server error:");
+    });
 });

@@ -30,6 +30,10 @@ export function startServer(): Promise<void> {
         // serveStdio builds the server on the first client message, which is
         // too late to report a bad configuration.
         const config = getConfig();
-        serveStdio(() => createServer(config));
+        serveStdio(() => createServer(config), {
+            onerror: (error) => {
+                console.error("Redmine MCP server error:", error);
+            },
+        });
     });
 }

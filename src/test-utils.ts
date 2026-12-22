@@ -96,10 +96,10 @@ export interface TimeEntryRequestBody {
 export const MODERN_PROTOCOL_VERSION = "2026-07-28";
 
 /**
- * Helper to create connected client-server pair for testing. The linked pair
- * only speaks the 2025-era protocol; see createModernTestClient for 2026-07-28.
+ * Helper to create a client connected over the 2025-era protocol, the only one
+ * a linked in-memory pair speaks
  */
-export async function createTestClientServer() {
+export async function createLegacyTestClient() {
     const server = createServer();
     const client = new Client({
         name: "test-client",
@@ -114,7 +114,7 @@ export async function createTestClientServer() {
         client.connect(clientTransport),
     ]);
 
-    return { client, server, cleanup: () => client.close() };
+    return { client, cleanup: () => client.close() };
 }
 
 /**
@@ -140,6 +140,16 @@ export async function createModernTestClient() {
             await handler.close();
         },
     };
+}
+
+/**
+ * Helper to create a connected client for testing. Each vitest project runs the
+ * tool tests on one protocol, chosen by TEST_PROTOCOL_VERSION.
+ */
+export function createTestClientServer() {
+    return process.env.TEST_PROTOCOL_VERSION === MODERN_PROTOCOL_VERSION
+        ? createModernTestClient()
+        : createLegacyTestClient();
 }
 
 export function getTextContent(result: ToolResult): string {
