@@ -1,16 +1,23 @@
 import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 
 import {
     Client,
     type VersionNegotiationMode,
 } from "@modelcontextprotocol/client";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { describe, expect, it } from "vitest";
 
 import { MODERN_PROTOCOL_VERSION } from "../test-utils.js";
 
 const cliPath = fileURLToPath(new URL("../../dist/cli.js", import.meta.url));
+const skillFile = new URL(
+    "../../companion-skills/redmine-mcp/SKILL.md",
+    import.meta.url,
+);
 
 describe("built CLI over stdio", () => {
     it.each<{ mode: VersionNegotiationMode; version: string }>([
@@ -30,6 +37,7 @@ describe("built CLI over stdio", () => {
                 new StdioClientTransport({
                     command: process.execPath,
                     args: [cliPath],
+                    cwd: tmpdir(),
                     env: {
                         REDMINE_URL: "https://test.redmine.com",
                         REDMINE_API_KEY: "test-api-key",
@@ -37,9 +45,19 @@ describe("built CLI over stdio", () => {
                 }),
             );
             const { tools } = await client.listTools();
+            const skillsClient = new SkillsClient(client);
+            const { skills } = await skillsClient.list();
 
             expect(client.getNegotiatedProtocolVersion()).toBe(version);
             expect(tools.map((tool) => tool.name)).toContain("get-issue");
+            expect(skills.map((skill) => skill.uri)).toEqual([
+                "skill://redmine-mcp/SKILL.md",
+            ]);
+
+            // read() throws if the bytes don't match the listed digest.
+            const skill = await skillsClient.read(skills[0]);
+            expect(skill.verified).toBe(true);
+            expect(skill.text).toBe(await readFile(skillFile, "utf8"));
         } finally {
             await client.close();
         }

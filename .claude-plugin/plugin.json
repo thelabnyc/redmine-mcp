@@ -9,6 +9,5 @@
     "repository": "https://gitlab.com/thelabnyc/redmine-mcp",
     "license": "ISC",
     "keywords": ["redmine", "mcp", "project-management", "issues", "tickets"],
-    "skills": "./skills/",
     "mcpServers": "./.mcp.npm.json"
 }

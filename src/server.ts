@@ -1,20 +1,29 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import { McpServer, type ServerExtension } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 
 import { type Config, getConfig } from "./config.js";
 import { RedmineClient } from "./redmine.js";
+import { loadPackagedSkills } from "./skills.js";
 import { registerAllTools } from "./tools/index.js";
 
 /**
- * Creates and configures the Redmine MCP server instance
+ * Creates and configures the Redmine MCP server instance. It serves the
+ * companion skill only when given the result of `loadPackagedSkills` in
+ * `extensions`, since loading a skill is async.
  */
-export function createServer(config: Config = getConfig()): McpServer {
+export function createServer(
+    config: Config = getConfig(),
+    extensions: readonly ServerExtension[] = [],
+): McpServer {
     const redmineClient = new RedmineClient(config);
 
-    const server = new McpServer({
-        name: "redmine-mcp",
-        version: "0.6.0",
-    });
+    const server = new McpServer(
+        {
+            name: "redmine-mcp",
+            version: "0.6.0",
+        },
+        { extensions },
+    );
 
     registerAllTools(server, redmineClient, config);
 
@@ -23,17 +32,17 @@ export function createServer(config: Config = getConfig()): McpServer {
 
 /**
  * Starts the MCP server over stdio, for clients on protocol 2026-07-28 and on
- * the older revisions. Rejects if the configuration is invalid.
+ * the older revisions. Rejects if the configuration or a packaged skill is
+ * invalid.
  */
-export function startServer(): Promise<void> {
-    return Promise.try(() => {
-        // serveStdio builds the server on the first client message, which is
-        // too late to report a bad configuration.
-        const config = getConfig();
-        serveStdio(() => createServer(config), {
-            onerror: (error) => {
-                console.error("Redmine MCP server error:", error);
-            },
-        });
+export async function startServer(): Promise<void> {
+    // serveStdio builds the server on the first client message, which is too
+    // late to report a bad configuration or skill.
+    const config = getConfig();
+    const extensions = [await loadPackagedSkills()];
+    serveStdio(() => createServer(config, extensions), {
+        onerror: (error) => {
+            console.error("Redmine MCP server error:", error);
+        },
     });
 }
