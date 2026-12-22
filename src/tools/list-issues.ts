@@ -56,7 +56,7 @@ export function registerListIssuesTool(
                 tag: tagSchema
                     .optional()
                     .describe(
-                        "Filter by one tag, e.g. 'recurring'. Requires the redmine_tagging plugin.",
+                        "Filter by one tag, e.g. 'recurring'. Requires the redmine_tagging plugin. Cannot be combined with queryId.",
                     ),
                 customFields: z
                     .array(z.object({ id: z.number(), value: z.string() }))

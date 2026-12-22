@@ -1,5 +1,7 @@
 import { isIP } from "node:net";
 
+import * as z from "zod";
+
 import type { Config } from "./config.js";
 
 function encodePathSegment(value: string | number): string {
@@ -201,8 +203,21 @@ export interface RedmineRelation {
 }
 
 /** Tag from the redmine_tagging plugin. `id` holds the tag's name. */
-export interface RedmineTag {
-    id: string;
+const redmineTagSchema = z.object({ id: z.string() });
+const redmineTagListSchema = z.array(redmineTagSchema);
+
+export type RedmineTag = z.infer<typeof redmineTagSchema>;
+
+export const TAGS_UNAVAILABLE_MESSAGE =
+    "This Redmine server does not return issue tags the way the redmine_tagging plugin does. The plugin may not be installed.";
+
+/**
+ * Names of the issue's tags, or undefined if the server did not return them.
+ * Other tag plugins use the same field with a different shape.
+ */
+export function getTagNames(issue: RedmineIssue): string[] | undefined {
+    const tags = redmineTagListSchema.safeParse(issue.tags);
+    return tags.success ? tags.data.map((tag) => tag.id) : undefined;
 }
 
 /** Data from Redmine Agile plugin. Only present if plugin is installed. */
@@ -1507,6 +1522,12 @@ export class RedmineClient {
     async listIssues(
         options: ListIssuesOptions = {},
     ): Promise<ListIssuesResult> {
+        if (options.tag !== undefined && options.queryId !== undefined) {
+            throw new Error(
+                "Redmine ignores the tag filter when a saved query is used. Pass either tag or queryId, not both.",
+            );
+        }
+
         const params = new URLSearchParams();
 
         if (options.issueIds !== undefined) {
@@ -1584,6 +1605,13 @@ export class RedmineClient {
         }
 
         const data = (await response.json()) as RedmineIssuesListResponse;
+        // Redmine ignores filters it does not know, so these would be unfiltered
+        if (
+            options.tag !== undefined &&
+            data.issues.some((issue) => getTagNames(issue) === undefined)
+        ) {
+            throw new Error(TAGS_UNAVAILABLE_MESSAGE);
+        }
         return {
             issues: data.issues,
             total_count: data.total_count,

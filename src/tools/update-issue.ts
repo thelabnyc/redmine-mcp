@@ -1,7 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
-import type { RedmineClient, UpdateIssueData } from "../redmine.js";
+import {
+    type RedmineClient,
+    TAGS_UNAVAILABLE_MESSAGE,
+    type UpdateIssueData,
+    getTagNames,
+} from "../redmine.js";
 import { parseIssueId, tagSchema } from "./utils.js";
 
 /**
@@ -15,12 +20,9 @@ async function mergeTags(
     removeTags: string[],
 ): Promise<string> {
     const { issue } = await redmineClient.getIssue(issueId);
-    if (issue.tags === undefined) {
-        throw new Error(
-            "This Redmine server returns no tags for issues. The redmine_tagging plugin may not be installed.",
-        );
-    }
-    const tags = new Set([...issue.tags.map((tag) => tag.id), ...addTags]);
+    const currentTags = getTagNames(issue);
+    if (currentTags === undefined) throw new Error(TAGS_UNAVAILABLE_MESSAGE);
+    const tags = new Set([...currentTags, ...addTags]);
     for (const tag of removeTags) tags.delete(tag);
     return [...tags].join(" ");
 }

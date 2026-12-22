@@ -568,7 +568,7 @@ List Redmine issues using general issue filters. This calls Redmine `GET /issues
 | `parentId`           | number        | No       | Filter by parent issue ID                           |
 | `createdOn`          | string        | No       | Redmine `created_on` filter expression              |
 | `updatedOn`          | string        | No       | Redmine `updated_on` filter expression              |
-| `tag`                | string        | No       | Filter by one tag (redmine_tagging plugin)          |
+| `tag`                | string        | No       | Tag (redmine_tagging plugin); not with `queryId`    |
 | `customFields`       | array         | No       | Custom field filters, serialized as `cf_<id>=value` |
 | `queryId`            | number        | No       | Saved query ID; use `list-queries` to discover IDs  |
 | `includeAttachments` | boolean       | No       | Include issue attachments                           |

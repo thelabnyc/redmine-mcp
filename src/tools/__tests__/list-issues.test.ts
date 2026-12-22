@@ -136,20 +136,109 @@ describe("list-issues tool", () => {
         mockFetch.mockResolvedValueOnce({
             ok: true,
             status: 200,
-            json: () => Promise.resolve(sampleIssuesResponse),
+            json: () =>
+                Promise.resolve({
+                    ...sampleIssuesResponse,
+                    issues: sampleIssuesResponse.issues.map((issue) => ({
+                        ...issue,
+                        tags: [{ id: "ready" }],
+                    })),
+                }),
         });
 
         const { client, cleanup } = await createTestClientServer();
 
         try {
-            await client.callTool({
+            const result = (await client.callTool({
                 name: "list-issues",
                 arguments: { tag: "ready", assignedToId: "me" },
-            });
+            })) as ToolResult;
 
+            expect(result.isError).toBeFalsy();
             const { searchParams } = getCalledUrl();
             expect(searchParams.get("tags")).toBe("ready");
             expect(searchParams.get("assigned_to_id")).toBe("me");
+        } finally {
+            await cleanup();
+        }
+    });
+
+    it.each([
+        { name: "no tags field", tags: undefined },
+        { name: "numeric tag ids", tags: [{ id: 7 }] },
+        { name: "a null tag", tags: [null] },
+        { name: "tags that are not a list", tags: "ready" },
+    ])(
+        "errors on a tag filter when the server returns $name",
+        async ({ tags }) => {
+            mockFetch.mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: () =>
+                    Promise.resolve({
+                        ...sampleIssuesResponse,
+                        issues: sampleIssuesResponse.issues.map((issue) => ({
+                            ...issue,
+                            tags,
+                        })),
+                    }),
+            });
+
+            const { client, cleanup } = await createTestClientServer();
+
+            try {
+                const result = (await client.callTool({
+                    name: "list-issues",
+                    arguments: { tag: "ready" },
+                })) as ToolResult;
+
+                expect(result.isError).toBe(true);
+                expect(getTextContent(result)).toContain("redmine_tagging");
+            } finally {
+                await cleanup();
+            }
+        },
+    );
+
+    it("returns an empty list when no issue has the tag", async () => {
+        mockFetch.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: () =>
+                Promise.resolve({
+                    ...sampleIssuesResponse,
+                    issues: [],
+                    total_count: 0,
+                }),
+        });
+
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            const result = (await client.callTool({
+                name: "list-issues",
+                arguments: { tag: "ready" },
+            })) as ToolResult;
+
+            expect(result.isError).toBeFalsy();
+            expect(parseIssuesResult(result).issues).toEqual([]);
+        } finally {
+            await cleanup();
+        }
+    });
+
+    it("rejects a tag filter combined with a saved query", async () => {
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            const result = (await client.callTool({
+                name: "list-issues",
+                arguments: { tag: "ready", queryId: 12 },
+            })) as ToolResult;
+
+            expect(result.isError).toBe(true);
+            expect(getTextContent(result)).toContain("queryId");
+            expect(mockFetch).not.toHaveBeenCalled();
         } finally {
             await cleanup();
         }
