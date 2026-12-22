@@ -19,13 +19,43 @@ async function mergeTags(
     issueId: number,
     addTags: string[],
     removeTags: string[],
-): Promise<string> {
+): Promise<{ tags: string; removeTagsNotFound: string[] }> {
     const { issue } = await redmineClient.getIssue(issueId);
     const currentTags = getTagNames(issue);
     if (currentTags === undefined) throw new Error(TAGS_UNAVAILABLE_MESSAGE);
     const tags = new Set([...currentTags, ...addTags]);
     for (const tag of removeTags) tags.delete(tag);
-    return [...tags].join(" ");
+    return {
+        tags: [...tags].join(" "),
+        removeTagsNotFound: removeTags.filter(
+            (tag) => !currentTags.includes(tag),
+        ),
+    };
+}
+
+/**
+ * Describe any requested tag change that the saved tags don't show. The plugin
+ * accepts a tag list but ignores it when inline issue tags are on.
+ */
+function describeTagsError(
+    addTags: string[],
+    removeTags: string[],
+    savedTags: string[] | undefined,
+): string | undefined {
+    if (savedTags === undefined) {
+        return "The issue was updated, but its tags could not be read afterwards, so the tag changes could not be checked.";
+    }
+    const notAdded = addTags.filter((tag) => !savedTags.includes(tag));
+    const notRemoved = removeTags.filter((tag) => savedTags.includes(tag));
+    const problems = [
+        ...(notAdded.length > 0 ? [`not added: ${notAdded.join(", ")}`] : []),
+        ...(notRemoved.length > 0
+            ? [`not removed: ${notRemoved.join(", ")}`]
+            : []),
+    ];
+    return problems.length > 0
+        ? `The issue was updated, but some tag changes did not take effect (${problems.join("; ")}). Names are compared exactly, including letter case.`
+        : undefined;
 }
 
 export function registerUpdateIssueTool(
@@ -111,7 +141,7 @@ export function registerUpdateIssueTool(
                     .array(tagSchema)
                     .optional()
                     .describe(
-                        "Tags to remove. The issue's other tags are kept. Requires the redmine_tagging plugin.",
+                        "Tags to remove, matched exactly including letter case. The issue's other tags are kept. Requires the redmine_tagging plugin.",
                     ),
                 // Time logging
                 logHours: z
@@ -169,8 +199,8 @@ export function registerUpdateIssueTool(
             estimatedHours,
             notes,
             privateNotes,
-            addTags,
-            removeTags,
+            addTags = [],
+            removeTags = [],
             logHours,
             logActivityId,
             logComments,
@@ -220,13 +250,17 @@ export function registerUpdateIssueTool(
                 if (customFields !== undefined)
                     updateData.custom_fields = customFields;
 
-                if (addTags?.length || removeTags?.length) {
-                    updateData.tags = await mergeTags(
+                const changesTags = addTags.length > 0 || removeTags.length > 0;
+                let removeTagsNotFound: string[] = [];
+                if (changesTags) {
+                    const merged = await mergeTags(
                         redmineClient,
                         numericId,
-                        addTags ?? [],
-                        removeTags ?? [],
+                        addTags,
+                        removeTags,
                     );
+                    updateData.tags = merged.tags;
+                    removeTagsNotFound = merged.removeTagsNotFound;
                 }
 
                 // Update the issue
@@ -293,6 +327,19 @@ export function registerUpdateIssueTool(
                 }
                 if (timeEntryError) {
                     response.time_entry_error = timeEntryError;
+                }
+                if (removeTagsNotFound.length > 0) {
+                    response.remove_tags_not_found = removeTagsNotFound;
+                }
+                const tagsError = changesTags
+                    ? describeTagsError(
+                          addTags,
+                          removeTags,
+                          updatedIssue && getTagNames(updatedIssue.issue),
+                      )
+                    : undefined;
+                if (tagsError) {
+                    response.tags_error = tagsError;
                 }
 
                 return {

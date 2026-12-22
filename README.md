@@ -401,6 +401,12 @@ Create a new Redmine issue.
 
 Update a Redmine issue. Can change fields, add notes, and log time spent.
 
+The result holds the updated `issue`, plus these fields when they apply:
+
+- `issue_error`: the update was saved, but the issue could not be read back. Don't repeat the update.
+- `remove_tags_not_found`: names in `removeTags` that were not on the issue. Names match exactly, including letter case.
+- `tags_error`: tag changes that did not take effect or could not be checked.
+
 **Parameters:**
 
 | Parameter        | Type    | Required | Description                                                 |

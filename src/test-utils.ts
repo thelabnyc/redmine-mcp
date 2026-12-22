@@ -184,6 +184,8 @@ export interface UpdateIssueResult {
     journalPagination?: GetIssueResult["journalPagination"];
     time_entry?: RedmineTimeEntry;
     time_entry_error?: string;
+    remove_tags_not_found?: string[];
+    tags_error?: string;
 }
 
 export function parseUpdateResult(result: ToolResult): UpdateIssueResult {
