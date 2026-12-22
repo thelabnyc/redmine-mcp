@@ -234,7 +234,7 @@ function jitter(ms: number): number {
     return Math.round(ms * (1 + Math.random() / 10));
 }
 
-function retryDelay(
+export function retryDelay(
     failures: number,
     retryAfterMs: number | null,
     intervalMs: number,
