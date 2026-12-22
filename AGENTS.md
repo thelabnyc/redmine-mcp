@@ -24,6 +24,7 @@ This is an MCP (Model Context Protocol) server that allows AI agents to interact
 - `src/tools/` - Individual MCP tool registration modules
 - `src/watch.ts` - `redmine-mcp watch` command
 - `src/events/` - Ticket change checks and the filter schema, with no MCP SDK imports
+- `src/ticket-events.ts` - MCP events, on top of `src/events/`
 - `src/index.ts` - Public API exports for library usage
 
 ### Testing Approach

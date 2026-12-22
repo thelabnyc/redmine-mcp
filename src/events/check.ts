@@ -49,8 +49,8 @@ export interface TicketEvent<Data> {
 export interface EventPage<Data> {
     events: Array<TicketEvent<Data>>;
     cursor: string;
-    /** `maxEvents` cut this page short, so checking again returns more. */
-    hasMore: boolean;
+    /** The cursor is at the present. Otherwise older events are still to come. */
+    isCaughtUp: boolean;
     /** Set if Redmine stopped answering part way. Wait before checking again. */
     unavailable?: Unavailable;
 }
@@ -396,7 +396,7 @@ export const checkMatched: Check<MatchedData> = async (
                 value: {
                     events: [],
                     cursor: encodeCursor(previous),
-                    hasMore: false,
+                    isCaughtUp: true,
                 },
             };
         }
@@ -421,7 +421,7 @@ export const checkMatched: Check<MatchedData> = async (
     const entered = issues.filter(({ id }) => !known.has(id));
     const returned = entered.slice(0, maxEvents);
     const stillMatching = issues.filter(({ id }) => known.has(id));
-    const hasMore = returned.length < entered.length;
+    const isCaughtUp = returned.length === entered.length;
 
     return {
         success: true,
@@ -433,9 +433,11 @@ export const checkMatched: Check<MatchedData> = async (
             })),
             cursor: encodeCursor({
                 matching: [...stillMatching, ...returned].map(({ id }) => id),
-                newest: hasMore ? null : describeNewest(issues.length, newest),
+                newest: isCaughtUp
+                    ? describeNewest(issues.length, newest)
+                    : null,
             }),
-            hasMore,
+            isCaughtUp,
         },
     };
 };
@@ -469,8 +471,8 @@ function changedFields(issue: RedmineIssue, journal: RedmineJournal): string[] {
  * is not returned.
  *
  * One check reads the journals of a limited number of tickets, oldest update
- * first. The cursor carries the rest over to the next check, without setting
- * `hasMore`, so that a burst of updates does not become a burst of requests.
+ * first. The cursor carries the rest over to the next check, so that a burst of
+ * updates does not become a burst of requests.
  *
  * Takes a filter that `updatedFilterSchema` accepts.
  */
@@ -506,7 +508,7 @@ export const checkUpdated: Check<UpdatedData> = async (
                     read: [],
                     returned: [],
                 }),
-                hasMore: false,
+                isCaughtUp: true,
             },
         };
     }
@@ -532,7 +534,6 @@ export const checkUpdated: Check<UpdatedData> = async (
     const { unread, isAll, respondedAt } = listed.value;
 
     const events: Array<TicketEvent<UpdatedData>> = [];
-    let hasMore = false;
     let unavailable: Unavailable | undefined;
     let done = 0;
     let doneUntil = issuesFrom;
@@ -566,7 +567,6 @@ export const checkUpdated: Check<UpdatedData> = async (
                 });
             }
             if (fitting.length < fresh.length) {
-                hasMore = true;
                 break;
             }
         } else if (response.error.kind === "unavailable" && done > 0) {
@@ -591,12 +591,12 @@ export const checkUpdated: Check<UpdatedData> = async (
 
     // Redmine can save an update a little after the time it puts on it.
     const overlapFrom = Math.max(0, respondedAt - OVERLAP_MS);
-    const isDone = isAll && done === unread.length;
+    const isCaughtUp = isAll && done === unread.length;
     const nextIssuesFrom = Math.max(
         issuesFrom,
-        isDone ? overlapFrom : Math.min(doneUntil, overlapFrom),
+        isCaughtUp ? overlapFrom : Math.min(doneUntil, overlapFrom),
     );
-    const nextJournalsFrom = isDone
+    const nextJournalsFrom = isCaughtUp
         ? Math.max(journalsFrom, overlapFrom)
         : journalsFrom;
 
@@ -612,7 +612,7 @@ export const checkUpdated: Check<UpdatedData> = async (
                     ([, time]) => time >= nextJournalsFrom,
                 ),
             }),
-            hasMore,
+            isCaughtUp,
             unavailable,
         },
     };

@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import * as z from "zod";
 
 import { getConfig } from "./config.js";
+import { jitter, retryDelay } from "./events/backoff.js";
 import {
     type Check,
     type CheckError,
@@ -18,11 +19,10 @@ import {
     updatedFilterSchema,
 } from "./events/filter.js";
 import { RedmineClient } from "./redmine.js";
-import { parseIssueId, parseNumericId } from "./tools/utils.js";
+import { parseNumericId } from "./tools/utils.js";
 
 const MIN_INTERVAL_S = 60;
 const MAX_INTERVAL_S = 24 * 60 * 60;
-const MAX_BACKOFF_MS = 15 * 60_000;
 const MAX_EVENTS_PER_CHECK = 500;
 const MAX_REMEMBERED_EVENTS = 10_000;
 
@@ -95,7 +95,10 @@ const filterFlags: Record<keyof IssueFilter, [flag: string, expected: string]> =
         statusId: ["--status", "a numeric ID, open, closed or '*'"],
         assignedToId: ["--assignee", "a numeric ID or me"],
         parentId: ["--parent", "a numeric ID"],
-        tag: ["--tag", "one tag, without spaces, commas, quotes or #"],
+        tag: [
+            "--tag",
+            "one tag, without spaces, commas, quotes, backslashes or #",
+        ],
         customFields: ["--custom-field", "<id>=<value> with a numeric ID"],
         queryId: ["--query", "a numeric ID"],
     };
@@ -152,15 +155,13 @@ export function parseWatchArgs(args: string[]): WatchArgs {
         };
     }
 
-    // Redmine ignores an empty filter, so `--project "$UNSET"` would watch everything.
     for (const [name, given] of Object.entries(values)) {
-        if (!Array.isArray(given)) {
-            continue;
-        }
-        if (given.includes("")) {
-            return { kind: "invalid", message: `--${name} needs a value` };
-        }
-        if (given.length > 1 && name !== "issue" && name !== "custom-field") {
+        if (
+            Array.isArray(given) &&
+            given.length > 1 &&
+            name !== "issue" &&
+            name !== "custom-field"
+        ) {
             return {
                 kind: "invalid",
                 message: `--${name} can only be given once`,
@@ -176,13 +177,6 @@ export function parseWatchArgs(args: string[]): WatchArgs {
             kind: "invalid",
             message: `--interval must be a whole number of seconds from ${MIN_INTERVAL_S} to ${MAX_INTERVAL_S}`,
         };
-    }
-
-    for (const issueId of values.issue ?? []) {
-        const issue = parseIssueId(issueId);
-        if (!issue.success) {
-            return { kind: "invalid", message: `--issue: ${issue.error}` };
-        }
     }
 
     const flags = {
@@ -227,23 +221,6 @@ interface WatchOptions {
     print: (line: string) => Promise<void>;
     log: (message: string) => void;
     wait?: (ms: number) => Promise<unknown>;
-}
-
-/** Up to a tenth longer, so that several watchers spread out. */
-function jitter(ms: number): number {
-    return Math.round(ms * (1 + Math.random() / 10));
-}
-
-function retryDelay(
-    failures: number,
-    retryAfterMs: number | null,
-    intervalMs: number,
-): number {
-    const delay =
-        retryAfterMs === null
-            ? Math.min(jitter(intervalMs * 2 ** (failures - 1)), MAX_BACKOFF_MS)
-            : Math.min(jitter(retryAfterMs), MAX_INTERVAL_S * 1000);
-    return Math.max(delay, intervalMs);
 }
 
 /** Checks for events until an error that retrying can't fix, and returns it. */

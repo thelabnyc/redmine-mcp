@@ -1,9 +1,13 @@
 import {
     Client,
+    type ClientExtension,
     InMemoryTransport,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { createMcpHandler } from "@modelcontextprotocol/server";
+import {
+    type ServerExtension,
+    createMcpHandler,
+} from "@modelcontextprotocol/server";
 import { type Mock, vi } from "vitest";
 
 import type {
@@ -99,8 +103,10 @@ export const MODERN_PROTOCOL_VERSION = "2026-07-28";
  * Helper to create a client connected over the 2025-era protocol, the only one
  * a linked in-memory pair speaks
  */
-export async function createLegacyTestClient() {
-    const server = createServer();
+export async function createLegacyTestClient(
+    serverExtensions: readonly ServerExtension[] = [],
+) {
+    const server = createServer(undefined, serverExtensions);
     const client = new Client({
         name: "test-client",
         version: "1.0.0",
@@ -120,11 +126,19 @@ export async function createLegacyTestClient() {
 /**
  * Helper to create a client connected in-process over protocol 2026-07-28
  */
-export async function createModernTestClient() {
-    const handler = createMcpHandler(() => createServer());
+export async function createModernTestClient(
+    serverExtensions: readonly ServerExtension[] = [],
+    clientExtensions: readonly ClientExtension[] = [],
+) {
+    const handler = createMcpHandler(() =>
+        createServer(undefined, serverExtensions),
+    );
     const client = new Client(
         { name: "test-client", version: "1.0.0" },
-        { versionNegotiation: { mode: { pin: MODERN_PROTOCOL_VERSION } } },
+        {
+            versionNegotiation: { mode: { pin: MODERN_PROTOCOL_VERSION } },
+            extensions: clientExtensions,
+        },
     );
 
     await client.connect(
