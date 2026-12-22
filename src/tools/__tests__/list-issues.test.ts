@@ -132,24 +132,183 @@ describe("list-issues tool", () => {
         }
     });
 
-    it("filters by tag", async () => {
+    it("rejects a tag filter that Redmine would read as several tags", async () => {
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            const result = (await client.callTool({
+                name: "list-issues",
+                arguments: { tag: "ready|urgent" },
+            })) as ToolResult;
+
+            expect(result.isError).toBe(true);
+            expect(getTextContent(result)).toContain("several tags");
+            expect(mockFetch).not.toHaveBeenCalled();
+        } finally {
+            await cleanup();
+        }
+    });
+
+    it.each(["ready", "!ready", "*"])("filters by the tag %s", async (tag) => {
         mockFetch.mockResolvedValueOnce({
             ok: true,
             status: 200,
-            json: () => Promise.resolve(sampleIssuesResponse),
+            json: () =>
+                Promise.resolve({
+                    ...sampleIssuesResponse,
+                    issues: sampleIssuesResponse.issues.map((issue) => ({
+                        ...issue,
+                        tags: [{ id: tag }],
+                    })),
+                }),
         });
 
         const { client, cleanup } = await createTestClientServer();
 
         try {
-            await client.callTool({
+            const result = (await client.callTool({
                 name: "list-issues",
-                arguments: { tag: "ready", assignedToId: "me" },
+                arguments: { tag, assignedToId: "me" },
+            })) as ToolResult;
+
+            expect(result.isError).toBeFalsy();
+            const { searchParams } = getCalledUrl();
+            expect(searchParams.get("tags")).toBe(`=${tag}`);
+            expect(searchParams.get("assigned_to_id")).toBe("me");
+        } finally {
+            await cleanup();
+        }
+    });
+
+    it.each([
+        { name: "no tags field", tags: undefined },
+        { name: "numeric tag ids", tags: [{ id: 7 }] },
+        { name: "a null tag", tags: [null] },
+        { name: "tags that are not a list", tags: "ready" },
+    ])(
+        "errors on a tag filter when the server returns $name",
+        async ({ tags }) => {
+            mockFetch.mockResolvedValueOnce({
+                ok: true,
+                status: 200,
+                json: () =>
+                    Promise.resolve({
+                        ...sampleIssuesResponse,
+                        issues: sampleIssuesResponse.issues.map((issue) => ({
+                            ...issue,
+                            tags,
+                        })),
+                    }),
             });
 
-            const { searchParams } = getCalledUrl();
-            expect(searchParams.get("tags")).toBe("ready");
-            expect(searchParams.get("assigned_to_id")).toBe("me");
+            const { client, cleanup } = await createTestClientServer();
+
+            try {
+                const result = (await client.callTool({
+                    name: "list-issues",
+                    arguments: { tag: "ready" },
+                })) as ToolResult;
+
+                expect(result.isError).toBe(true);
+                expect(getTextContent(result)).toContain("redmine_tagging");
+            } finally {
+                await cleanup();
+            }
+        },
+    );
+
+    it("returns an empty list when no issue has the tag", async () => {
+        mockFetch.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: () =>
+                Promise.resolve({
+                    ...sampleIssuesResponse,
+                    issues: [],
+                    total_count: 0,
+                }),
+        });
+
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            const result = (await client.callTool({
+                name: "list-issues",
+                arguments: { tag: "ready" },
+            })) as ToolResult;
+
+            expect(result.isError).toBeFalsy();
+            expect(parseIssuesResult(result).issues).toEqual([]);
+        } finally {
+            await cleanup();
+        }
+    });
+
+    it.each([
+        { issueIds: [123] },
+        { issueIds: [] },
+        { trackerId: 1 },
+        { statusId: "open" },
+        { assignedToId: "me" },
+        { parentId: 77 },
+        { createdOn: ">=2024-01-01" },
+        { updatedOn: ">=2024-01-01" },
+        { tag: "ready" },
+        { customFields: [{ id: 5, value: "client-a" }] },
+        { trackerId: 1, tag: "ready" },
+    ])("rejects a saved query combined with %o", async (filters) => {
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            const result = (await client.callTool({
+                name: "list-issues",
+                arguments: { ...filters, queryId: 12, projectId: 1 },
+            })) as ToolResult;
+
+            expect(result.isError).toBe(true);
+            expect(getTextContent(result)).toMatch(
+                new RegExp(`filters: ${Object.keys(filters).join(", ")}$`),
+            );
+            expect(mockFetch).not.toHaveBeenCalled();
+        } finally {
+            await cleanup();
+        }
+    });
+
+    it("combines a saved query with a project, sorting, paging, includes, and empty customFields", async () => {
+        mockFetch.mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: () =>
+                Promise.resolve({ ...sampleIssuesResponse, issues: [] }),
+        });
+
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            const result = (await client.callTool({
+                name: "list-issues",
+                arguments: {
+                    queryId: 12,
+                    projectId: "project-alpha",
+                    customFields: [],
+                    includeAttachments: true,
+                    includeRelations: true,
+                    sort: "updated_on:desc",
+                    limit: 10,
+                    offset: 20,
+                },
+            })) as ToolResult;
+
+            expect(result.isError).toBeFalsy();
+            expect(Object.fromEntries(getCalledUrl().searchParams)).toEqual({
+                query_id: "12",
+                project_id: "project-alpha",
+                include: "attachments,relations",
+                sort: "updated_on:desc",
+                limit: "10",
+                offset: "20",
+            });
         } finally {
             await cleanup();
         }
@@ -174,7 +333,6 @@ describe("list-issues tool", () => {
                     statusId: "open",
                     assignedToId: "me",
                     parentId: 77,
-                    queryId: 12,
                     sort: "updated_on:desc",
                     limit: 10,
                     offset: 20,
@@ -188,7 +346,6 @@ describe("list-issues tool", () => {
             expect(url.searchParams.get("status_id")).toBe("open");
             expect(url.searchParams.get("assigned_to_id")).toBe("me");
             expect(url.searchParams.get("parent_id")).toBe("77");
-            expect(url.searchParams.get("query_id")).toBe("12");
             expect(url.searchParams.get("sort")).toBe("updated_on:desc");
             expect(url.searchParams.get("limit")).toBe("10");
             expect(url.searchParams.get("offset")).toBe("20");

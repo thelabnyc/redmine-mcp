@@ -179,7 +179,7 @@ describe("update-issue tool", () => {
             json: () => Promise.resolve(body),
         });
 
-        const issueWithTags = (tags: string[]) =>
+        const issueWithTags = (tags: Array<string | number>) =>
             okResponse({
                 issue: {
                     ...sampleIssueResponse.issue,
@@ -216,7 +216,9 @@ describe("update-issue tool", () => {
             mockFetch
                 .mockResolvedValueOnce(issueWithTags(current))
                 .mockResolvedValueOnce(okResponse({}))
-                .mockResolvedValueOnce(issueWithTags(sent.split(" ")));
+                .mockResolvedValueOnce(
+                    issueWithTags(sent ? sent.split(" ") : []),
+                );
 
             const { client, cleanup } = await createTestClientServer();
 
@@ -236,13 +238,113 @@ describe("update-issue tool", () => {
                     putOptions.body as string,
                 ) as IssueRequestBody;
                 expect(body.issue).toEqual({ tags: sent });
+                expect(Object.keys(parseUpdateResult(result)).sort()).toEqual([
+                    "issue",
+                    "journalPagination",
+                ]);
             } finally {
                 await cleanup();
             }
         });
 
-        it("writes nothing when the server returns no tags field", async () => {
-            mockFetch.mockResolvedValueOnce(okResponse(sampleIssueResponse));
+        it.each([
+            {
+                name: "a removed tag that was not on the issue",
+                current: ["Ready", "urgent"],
+                args: { removeTags: ["ready", "urgent"] },
+                sent: "Ready",
+                saved: ["Ready"],
+                notFound: ["ready"],
+                tagsError: undefined,
+            },
+            {
+                name: "adds and removes that did not take effect",
+                current: ["recurring", "urgent"],
+                args: {
+                    addTags: ["ready", "recurring"],
+                    removeTags: ["urgent"],
+                },
+                sent: "recurring ready",
+                saved: ["recurring", "urgent"],
+                notFound: undefined,
+                tagsError: "(not added: ready; not removed: urgent)",
+            },
+            {
+                name: "an added tag saved with different letter case",
+                current: [],
+                args: { addTags: ["Ready"] },
+                sent: "Ready",
+                saved: ["ready"],
+                notFound: undefined,
+                tagsError: "(not added: Ready)",
+            },
+            {
+                name: "a tag both added and removed",
+                current: ["urgent"],
+                args: { addTags: ["ready"], removeTags: ["ready"] },
+                sent: "urgent",
+                saved: ["urgent"],
+                notFound: ["ready"],
+                tagsError: "(not added: ready)",
+            },
+            {
+                name: "tags that cannot be read afterwards",
+                current: ["ready"],
+                args: { removeTags: ["ready"] },
+                sent: "",
+                saved: [7],
+                notFound: undefined,
+                tagsError: "could not be checked",
+            },
+        ])(
+            "reports $name",
+            async ({ current, args, sent, saved, notFound, tagsError }) => {
+                mockFetch
+                    .mockResolvedValueOnce(issueWithTags(current))
+                    .mockResolvedValueOnce(okResponse({}))
+                    .mockResolvedValueOnce(issueWithTags(saved));
+
+                const { client, cleanup } = await createTestClientServer();
+
+                try {
+                    const result = (await client.callTool({
+                        name: "update-issue",
+                        arguments: { issueId: "12345", ...args },
+                    })) as ToolResult;
+
+                    expect(result.isError).toBeFalsy();
+                    const [, putOptions] = mockFetch.mock.calls[1] as [
+                        string,
+                        RequestInit,
+                    ];
+                    const body = JSON.parse(
+                        putOptions.body as string,
+                    ) as IssueRequestBody;
+                    expect(body.issue).toEqual({ tags: sent });
+                    const data = parseUpdateResult(result);
+                    expect(data.issue).toBeDefined();
+                    expect(data.remove_tags_not_found).toEqual(notFound);
+                    if (tagsError === undefined) {
+                        expect(data.tags_error).toBeUndefined();
+                    } else {
+                        expect(data.tags_error).toContain(tagsError);
+                    }
+                } finally {
+                    await cleanup();
+                }
+            },
+        );
+
+        it("reports unchecked tags and logs time when the re-read fails", async () => {
+            mockFetch
+                .mockResolvedValueOnce(issueWithTags(["recurring"]))
+                .mockResolvedValueOnce(okResponse({}))
+                .mockResolvedValueOnce({
+                    ok: false,
+                    status: 503,
+                    statusText: "Service Unavailable",
+                })
+                .mockResolvedValueOnce(okResponse(sampleTimeEntryResponse));
 
             const { client, cleanup } = await createTestClientServer();
 
@@ -251,18 +353,72 @@ describe("update-issue tool", () => {
                     name: "update-issue",
                     arguments: {
                         issueId: "12345",
-                        statusId: 2,
                         addTags: ["ready"],
+                        removeTags: ["urgent"],
+                        logHours: 1.5,
+                        logActivityId: 2,
                     },
                 })) as ToolResult;
 
-                expect(result.isError).toBe(true);
-                expect(getTextContent(result)).toContain("redmine_tagging");
-                expect(mockFetch).toHaveBeenCalledTimes(1);
+                expect(result.isError).toBeFalsy();
+                const data = parseUpdateResult(result);
+                expect(data.issue_error).toContain("503");
+                expect(data.tags_error).toContain("could not be checked");
+                expect(data.remove_tags_not_found).toEqual(["urgent"]);
+                expect(data.time_entry).toBeDefined();
             } finally {
                 await cleanup();
             }
         });
+
+        it("ignores the shape of tags when no tag change is requested", async () => {
+            mockFetch
+                .mockResolvedValueOnce(okResponse({}))
+                .mockResolvedValueOnce(issueWithTags([7]));
+
+            const { client, cleanup } = await createTestClientServer();
+
+            try {
+                const result = (await client.callTool({
+                    name: "update-issue",
+                    arguments: { issueId: "12345", statusId: 2 },
+                })) as ToolResult;
+
+                expect(result.isError).toBeFalsy();
+                expect(parseUpdateResult(result).tags_error).toBeUndefined();
+            } finally {
+                await cleanup();
+            }
+        });
+
+        it.each([
+            { name: "no tags field", current: okResponse(sampleIssueResponse) },
+            { name: "numeric tag ids", current: issueWithTags([7]) },
+        ])(
+            "writes nothing when the server returns $name",
+            async ({ current }) => {
+                mockFetch.mockResolvedValueOnce(current);
+
+                const { client, cleanup } = await createTestClientServer();
+
+                try {
+                    const result = (await client.callTool({
+                        name: "update-issue",
+                        arguments: {
+                            issueId: "12345",
+                            statusId: 2,
+                            addTags: ["ready"],
+                        },
+                    })) as ToolResult;
+
+                    expect(result.isError).toBe(true);
+                    expect(getTextContent(result)).toContain("redmine_tagging");
+                    expect(mockFetch).toHaveBeenCalledTimes(1);
+                } finally {
+                    await cleanup();
+                }
+            },
+        );
 
         it("rejects a tag that the plugin would split", async () => {
             const { client, cleanup } = await createTestClientServer();
@@ -415,6 +571,11 @@ describe("update-issue tool", () => {
             // Verify response includes both
             expect(result.isError).toBeFalsy();
             const data = parseUpdateResult(result);
+            expect(Object.keys(data).sort()).toEqual([
+                "issue",
+                "journalPagination",
+                "time_entry",
+            ]);
             expect(data.issue).toBeDefined();
             expect(data.time_entry).toBeDefined();
             expect(data.time_entry?.hours).toBe(1.5);
@@ -706,6 +867,67 @@ describe("update-issue tool", () => {
             await cleanup();
         }
     });
+
+    it.each([
+        {
+            name: "an error status",
+            readback: {
+                ok: false,
+                status: 503,
+                statusText: "Service Unavailable",
+            },
+            reason: "503",
+        },
+        {
+            name: "a body that is not JSON",
+            readback: {
+                ok: true,
+                status: 200,
+                json: () => Promise.reject(new Error("Unexpected token")),
+            },
+            reason: "Unexpected token",
+        },
+    ])(
+        "reports the write and logs time when the re-read returns $name",
+        async ({ readback, reason }) => {
+            mockFetch
+                .mockResolvedValueOnce({
+                    ok: true,
+                    status: 200,
+                    json: () => Promise.resolve({}),
+                })
+                .mockResolvedValueOnce(readback)
+                .mockResolvedValueOnce({
+                    ok: true,
+                    status: 201,
+                    json: () => Promise.resolve(sampleTimeEntryResponse),
+                });
+
+            const { client, cleanup } = await createTestClientServer();
+
+            try {
+                const result = (await client.callTool({
+                    name: "update-issue",
+                    arguments: {
+                        issueId: "12345",
+                        notes: "Test note",
+                        logHours: 1.5,
+                        logActivityId: 2,
+                    },
+                })) as ToolResult;
+
+                expect(result.isError).toBeFalsy();
+                const data = parseUpdateResult(result);
+                expect(data.issue).toBeUndefined();
+                expect(data.issue_error).toContain("The issue was updated");
+                expect(data.issue_error).toContain(reason);
+                expect(data.time_entry?.hours).toBe(1.5);
+                expect(mockFetch).toHaveBeenCalledTimes(3);
+            } finally {
+                await cleanup();
+            }
+        },
+    );
 
     it("returns error for invalid issue ID format", async () => {
         const { client, cleanup } = await createTestClientServer();

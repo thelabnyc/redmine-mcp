@@ -13,7 +13,7 @@ npm run test:watch # Run tests in watch mode
 
 ## Architecture
 
-This is an MCP (Model Context Protocol) server that allows AI agents to interact with Redmine. It uses the `@modelcontextprotocol/sdk` to expose tools that fetch Redmine data via the REST API.
+This is an MCP (Model Context Protocol) server that allows AI agents to interact with Redmine. It uses the `@modelcontextprotocol/server` to expose tools that fetch Redmine data via the REST API.
 
 ### Source Structure
 
@@ -26,7 +26,7 @@ This is an MCP (Model Context Protocol) server that allows AI agents to interact
 
 ### Testing Approach
 
-Tests use vitest with in-memory MCP transports. The pattern creates a linked client-server pair using `InMemoryTransport.createLinkedPair()` and mocks the global `fetch` to simulate Redmine API responses.
+Tests use vitest with in-process MCP connections. Two vitest projects run the tool tests through `createTestClientServer()`, which picks `createLegacyTestClient()` (protocol 2025-11-25, over `InMemoryTransport.createLinkedPair()`) or `createModernTestClient()` (2026-07-28). Both mock the global `fetch` to simulate Redmine API responses.
 
 ### Adding New MCP Tools
 

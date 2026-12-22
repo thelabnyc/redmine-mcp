@@ -1,5 +1,7 @@
 import { isIP } from "node:net";
 
+import * as z from "zod";
+
 import type { Config } from "./config.js";
 
 function encodePathSegment(value: string | number): string {
@@ -200,9 +202,21 @@ export interface RedmineRelation {
     delay?: number | null;
 }
 
+const redmineTagListSchema = z.array(z.object({ id: z.string() }));
+
 /** Tag from the redmine_tagging plugin. `id` holds the tag's name. */
-export interface RedmineTag {
-    id: string;
+export type RedmineTag = z.infer<typeof redmineTagListSchema>[number];
+
+export const TAGS_UNAVAILABLE_MESSAGE =
+    "This Redmine server does not return issue tags the way the redmine_tagging plugin does. The plugin may not be installed.";
+
+/**
+ * Names of the issue's tags, or undefined if the server did not return them.
+ * Other tag plugins use the same field with a different shape.
+ */
+export function getTagNames(issue: RedmineIssue): string[] | undefined {
+    const tags = redmineTagListSchema.safeParse(issue.tags);
+    return tags.success ? tags.data.map((tag) => tag.id) : undefined;
 }
 
 /** Data from Redmine Agile plugin. Only present if plugin is installed. */
@@ -540,6 +554,18 @@ export interface ListIssuesOptions {
     limit?: number;
     offset?: number;
 }
+
+const optionsAllowedWithQuery: ReadonlySet<string> = new Set<
+    keyof ListIssuesOptions
+>([
+    "queryId",
+    "projectId",
+    "includeAttachments",
+    "includeRelations",
+    "sort",
+    "limit",
+    "offset",
+]);
 
 export interface ListIssuesResult {
     issues: RedmineIssue[];
@@ -1064,10 +1090,11 @@ export class RedmineClient {
         };
     }
 
-    async updateIssue(
-        issueId: number,
-        data: UpdateIssueData,
-    ): Promise<GetIssueResult> {
+    /**
+     * Write issue fields without reading the issue back, so callers can tell a
+     * failed write from a failed read.
+     */
+    async updateIssue(issueId: number, data: UpdateIssueData): Promise<void> {
         const url = `${this.config.redmineUrl}/issues/${issueId}.json`;
 
         const response = await fetch(url, {
@@ -1086,9 +1113,6 @@ export class RedmineClient {
                 `Failed to update issue ${issueId}: ${response.status} ${response.statusText}${errorDetails}`,
             );
         }
-
-        // Redmine PUT returns empty body on success, so fetch the updated issue
-        return this.getIssue(issueId);
     }
 
     async createTimeEntry(
@@ -1507,6 +1531,30 @@ export class RedmineClient {
     async listIssues(
         options: ListIssuesOptions = {},
     ): Promise<ListIssuesResult> {
+        if (options.queryId !== undefined) {
+            const ignoredFilters = Object.entries({
+                ...options,
+                // An empty list adds no filter
+                customFields: options.customFields?.length
+                    ? options.customFields
+                    : undefined,
+            })
+                .filter(([, value]) => value !== undefined)
+                .map(([name]) => name)
+                .filter((name) => !optionsAllowedWithQuery.has(name));
+            if (ignoredFilters.length > 0) {
+                throw new Error(
+                    `A saved query can only be combined with a project, since Redmine ignores the other filters: ${ignoredFilters.join(", ")}`,
+                );
+            }
+        }
+
+        if (options.tag?.includes("|")) {
+            throw new Error(
+                'Cannot filter by a tag with "|" in its name, since Redmine reads it as several tags.',
+            );
+        }
+
         const params = new URLSearchParams();
 
         if (options.issueIds !== undefined) {
@@ -1539,7 +1587,8 @@ export class RedmineClient {
             params.set("updated_on", options.updatedOn);
         }
         if (options.tag !== undefined) {
-            params.set("tags", options.tag);
+            // Without the "=", Redmine reads a leading "!" or "*" as an operator
+            params.set("tags", `=${options.tag}`);
         }
         for (const customField of options.customFields ?? []) {
             params.set(`cf_${customField.id}`, customField.value);
@@ -1584,6 +1633,13 @@ export class RedmineClient {
         }
 
         const data = (await response.json()) as RedmineIssuesListResponse;
+        // Redmine ignores filters it does not know, so these would be unfiltered
+        if (
+            options.tag !== undefined &&
+            data.issues.some((issue) => getTagNames(issue) === undefined)
+        ) {
+            throw new Error(TAGS_UNAVAILABLE_MESSAGE);
+        }
         return {
             issues: data.issues,
             total_count: data.total_count,

@@ -68,7 +68,7 @@ export function registerListIssuesTool(
                     .number()
                     .optional()
                     .describe(
-                        "Saved query ID. Use list-queries to discover available IDs.",
+                        "Saved query ID. Use list-queries to discover available IDs. The only filter it can be combined with is projectId, since Redmine ignores the others. Sorting, pagination, and include options still work.",
                     ),
                 includeAttachments: z
                     .boolean()

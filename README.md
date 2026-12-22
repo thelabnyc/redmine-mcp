@@ -409,6 +409,12 @@ Create a new Redmine issue.
 
 Update a Redmine issue. Can change fields, add notes, and log time spent.
 
+The result holds the updated `issue` and its `journalPagination`, plus these fields when they apply:
+
+- `issue_error`: the update was saved, but the issue could not be read back, so `issue` and `journalPagination` are left out. Don't repeat the update.
+- `remove_tags_not_found`: names in `removeTags` that were not on the issue. Names match exactly, including letter case.
+- `tags_error`: tag changes that did not take effect or could not be checked.
+
 **Parameters:**
 
 | Parameter        | Type    | Required | Description                                                 |
@@ -562,7 +568,7 @@ List issues assigned to the current user, with optional filtering and sorting.
 
 ### list-issues
 
-List Redmine issues using general issue filters. This calls Redmine `GET /issues.json` and returns full issue objects plus `total_count`, `offset`, and `limit` metadata. Use `list-queries` to discover saved query IDs for the `queryId` parameter.
+List Redmine issues using general issue filters. This calls Redmine `GET /issues.json` and returns full issue objects plus `total_count`, `offset`, and `limit` metadata. Use `list-queries` to discover saved query IDs for the `queryId` parameter. The only filter a saved query can be combined with is `projectId`, since Redmine ignores the others. Sorting, pagination, and include options still work.
 
 **Parameters:**
 
@@ -578,7 +584,7 @@ List Redmine issues using general issue filters. This calls Redmine `GET /issues
 | `updatedOn`          | string        | No       | Redmine `updated_on` filter expression              |
 | `tag`                | string        | No       | Filter by one tag (redmine_tagging plugin)          |
 | `customFields`       | array         | No       | Custom field filters, serialized as `cf_<id>=value` |
-| `queryId`            | number        | No       | Saved query ID; use `list-queries` to discover IDs  |
+| `queryId`            | number        | No       | Saved query ID; only other filter is `projectId`    |
 | `includeAttachments` | boolean       | No       | Include issue attachments                           |
 | `includeRelations`   | boolean       | No       | Include issue relations                             |
 | `sort`               | string        | No       | Sort order, e.g. `updated_on:desc`                  |

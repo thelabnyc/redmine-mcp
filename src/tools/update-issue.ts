@@ -1,7 +1,13 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 
-import type { RedmineClient, UpdateIssueData } from "../redmine.js";
+import {
+    type GetIssueResult,
+    type RedmineClient,
+    TAGS_UNAVAILABLE_MESSAGE,
+    type UpdateIssueData,
+    getTagNames,
+} from "../redmine.js";
 import { parseIssueId, tagSchema } from "./utils.js";
 
 /**
@@ -13,16 +19,41 @@ async function mergeTags(
     issueId: number,
     addTags: string[],
     removeTags: string[],
-): Promise<string> {
+): Promise<{ tags: string; removeTagsNotFound: string[] }> {
     const { issue } = await redmineClient.getIssue(issueId);
-    if (issue.tags === undefined) {
-        throw new Error(
-            "This Redmine server returns no tags for issues. The redmine_tagging plugin may not be installed.",
-        );
-    }
-    const tags = new Set([...issue.tags.map((tag) => tag.id), ...addTags]);
+    const currentTags = getTagNames(issue);
+    if (currentTags === undefined) throw new Error(TAGS_UNAVAILABLE_MESSAGE);
+    const tags = new Set([...currentTags, ...addTags]);
     for (const tag of removeTags) tags.delete(tag);
-    return [...tags].join(" ");
+    return {
+        tags: [...tags].join(" "),
+        removeTagsNotFound: removeTags.filter(
+            (tag) => !currentTags.includes(tag),
+        ),
+    };
+}
+
+/**
+ * Describe any requested tag change that the saved tags don't show. The plugin
+ * accepts a tag list but ignores it when inline issue tags are on.
+ */
+function describeTagsError(
+    addTags: string[],
+    removeTags: string[],
+    savedTags: string[] | undefined,
+): string | undefined {
+    if (savedTags === undefined) {
+        return "The issue was updated, but its tags could not be read afterwards, so the tag changes could not be checked.";
+    }
+    const notAdded = addTags.filter((tag) => !savedTags.includes(tag));
+    const notRemoved = removeTags.filter((tag) => savedTags.includes(tag));
+    const problems = [
+        notAdded.length > 0 && `not added: ${notAdded.join(", ")}`,
+        notRemoved.length > 0 && `not removed: ${notRemoved.join(", ")}`,
+    ].filter(Boolean);
+    return problems.length > 0
+        ? `The issue was updated, but some tag changes did not take effect (${problems.join("; ")}). Names are compared exactly, including letter case.`
+        : undefined;
 }
 
 export function registerUpdateIssueTool(
@@ -108,7 +139,7 @@ export function registerUpdateIssueTool(
                     .array(tagSchema)
                     .optional()
                     .describe(
-                        "Tags to remove. The issue's other tags are kept. Requires the redmine_tagging plugin.",
+                        "Tags to remove, matched exactly including letter case. The issue's other tags are kept. Requires the redmine_tagging plugin.",
                     ),
                 // Time logging
                 logHours: z
@@ -166,8 +197,8 @@ export function registerUpdateIssueTool(
             estimatedHours,
             notes,
             privateNotes,
-            addTags,
-            removeTags,
+            addTags = [],
+            removeTags = [],
             logHours,
             logActivityId,
             logComments,
@@ -217,20 +248,29 @@ export function registerUpdateIssueTool(
                 if (customFields !== undefined)
                     updateData.custom_fields = customFields;
 
-                if (addTags?.length || removeTags?.length) {
-                    updateData.tags = await mergeTags(
-                        redmineClient,
-                        numericId,
-                        addTags ?? [],
-                        removeTags ?? [],
-                    );
-                }
+                const changesTags = addTags.length > 0 || removeTags.length > 0;
+                const merged = changesTags
+                    ? await mergeTags(
+                          redmineClient,
+                          numericId,
+                          addTags,
+                          removeTags,
+                      )
+                    : undefined;
+                updateData.tags = merged?.tags;
 
                 // Update the issue
-                const updatedIssue = await redmineClient.updateIssue(
-                    numericId,
-                    updateData,
-                );
+                await redmineClient.updateIssue(numericId, updateData);
+
+                let updatedIssue: GetIssueResult | undefined = undefined;
+                let issueError: string | undefined = undefined;
+                try {
+                    updatedIssue = await redmineClient.getIssue(numericId);
+                } catch (error) {
+                    const message =
+                        error instanceof Error ? error.message : String(error);
+                    issueError = `The issue was updated, so do not repeat the update. Reading it back failed, so its saved values could not be checked: ${message}`;
+                }
 
                 // Handle time logging if requested
                 let timeEntry = undefined;
@@ -270,17 +310,24 @@ export function registerUpdateIssueTool(
                     }
                 }
 
-                // Build response
-                const response: Record<string, unknown> = {
-                    issue: updatedIssue.issue,
-                    journalPagination: updatedIssue.journalPagination,
+                // JSON.stringify leaves out the fields that are undefined
+                const response = {
+                    issue: updatedIssue?.issue,
+                    journalPagination: updatedIssue?.journalPagination,
+                    issue_error: issueError,
+                    time_entry: timeEntry,
+                    time_entry_error: timeEntryError,
+                    remove_tags_not_found: merged?.removeTagsNotFound.length
+                        ? merged.removeTagsNotFound
+                        : undefined,
+                    tags_error: changesTags
+                        ? describeTagsError(
+                              addTags,
+                              removeTags,
+                              updatedIssue && getTagNames(updatedIssue.issue),
+                          )
+                        : undefined,
                 };
-                if (timeEntry) {
-                    response.time_entry = timeEntry;
-                }
-                if (timeEntryError) {
-                    response.time_entry_error = timeEntryError;
-                }
 
                 return {
                     content: [
