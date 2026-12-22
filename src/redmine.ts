@@ -1553,6 +1553,12 @@ export class RedmineClient {
             }
         }
 
+        if (options.tag?.includes("|")) {
+            throw new Error(
+                'Cannot filter by a tag with "|" in its name, since Redmine reads it as several tags.',
+            );
+        }
+
         const params = new URLSearchParams();
 
         if (options.issueIds !== undefined) {
@@ -1585,7 +1591,8 @@ export class RedmineClient {
             params.set("updated_on", options.updatedOn);
         }
         if (options.tag !== undefined) {
-            params.set("tags", options.tag);
+            // Without the "=", Redmine reads a leading "!" or "*" as an operator
+            params.set("tags", `=${options.tag}`);
         }
         for (const customField of options.customFields ?? []) {
             params.set(`cf_${customField.id}`, customField.value);

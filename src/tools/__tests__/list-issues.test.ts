@@ -132,7 +132,24 @@ describe("list-issues tool", () => {
         }
     });
 
-    it("filters by tag", async () => {
+    it("rejects a tag filter that Redmine would read as several tags", async () => {
+        const { client, cleanup } = await createTestClientServer();
+
+        try {
+            const result = (await client.callTool({
+                name: "list-issues",
+                arguments: { tag: "ready|urgent" },
+            })) as ToolResult;
+
+            expect(result.isError).toBe(true);
+            expect(getTextContent(result)).toContain("several tags");
+            expect(mockFetch).not.toHaveBeenCalled();
+        } finally {
+            await cleanup();
+        }
+    });
+
+    it.each(["ready", "!ready", "*"])("filters by the tag %s", async (tag) => {
         mockFetch.mockResolvedValueOnce({
             ok: true,
             status: 200,
@@ -141,7 +158,7 @@ describe("list-issues tool", () => {
                     ...sampleIssuesResponse,
                     issues: sampleIssuesResponse.issues.map((issue) => ({
                         ...issue,
-                        tags: [{ id: "ready" }],
+                        tags: [{ id: tag }],
                     })),
                 }),
         });
@@ -151,12 +168,12 @@ describe("list-issues tool", () => {
         try {
             const result = (await client.callTool({
                 name: "list-issues",
-                arguments: { tag: "ready", assignedToId: "me" },
+                arguments: { tag, assignedToId: "me" },
             })) as ToolResult;
 
             expect(result.isError).toBeFalsy();
             const { searchParams } = getCalledUrl();
-            expect(searchParams.get("tags")).toBe("ready");
+            expect(searchParams.get("tags")).toBe(`=${tag}`);
             expect(searchParams.get("assigned_to_id")).toBe("me");
         } finally {
             await cleanup();
