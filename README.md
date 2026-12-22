@@ -19,7 +19,7 @@ An MCP (Model Context Protocol) server that allows MCP-capable AI agents to inte
 - **Discover metadata**: list available statuses, trackers, priorities, versions, categories, and custom fields
 - **Retrieve change history** (journals) with every request
 - Optionally include attachments, watchers, relations, and child issues
-- **Watch for ticket changes** from a script with `redmine-mcp watch`
+- **Watch for ticket changes** from a script with `redmine-mcp watch`, or in Claude Code with MCP events
 
 ## Installation
 
@@ -837,6 +837,32 @@ It exits with an error on a bad filter, when Redmine refuses the request (a 401 
 - `issue.matched` looks for a change in the number of matches or in the newest one. If a ticket starts matching without being updated itself while another stops matching, it is picked up at the next change.
 - `issue.updated` leaves out an update that takes the ticket out of the filters. Redmine also doesn't count removing an attachment, or adding or removing a relation, as an update to the ticket, so those can be missed.
 - Redmine ignores a custom field ID it doesn't know, or one that isn't set up as a filter. Check what a filter matches with `list-issues` first.
+
+## Ticket events in Claude Code
+
+The MCP server offers the same two event types as [MCP events](https://code.claude.com/docs/en/mcp), so Claude can subscribe to one during a session and start working when a ticket changes. For an unattended loop, use `redmine-mcp watch` instead.
+
+1. Add the server with `claude mcp add` or in `.mcp.json`.
+2. Start Claude Code with events turned on:
+
+    ```bash
+    CLAUDE_CODE_EXPERIMENTAL_MCP_EVENTS=1 claude
+    ```
+
+3. Ask for what you want to watch, e.g. "Subscribe to `issue.matched` for tickets assigned to me in Ready for Review", and approve the prompt.
+
+The filters are the ones `list-issues` takes, without dates, sorting and paging. `queryId` works only for `issue.matched`. Both event types start from now, so tickets that already match are not sent.
+
+Limits in Claude Code:
+
+- Events are in beta. They need v2.1.345 or later and a claude.ai sign-in on a Pro, Max or Ultra plan.
+- They work only in an interactive terminal session with Code Mode off, and not in the `bypassPermissions` and `dontAsk` permission modes.
+- A subscription ends when you exit or run `/clear`.
+- Claude stops responding to events after 20 responses without a message from you.
+
+If the server's `/mcp` page has no **Protocol** row, `npx` probably took over 3 seconds to start and the connection fell back to an older protocol, which has no events. Run `npm install -g @thelabnyc/redmine-mcp`, change the server's `command` to `redmine-mcp` with no `args`, then select **Reconnect**.
+
+The server asks Redmine at most once a minute for each event type and set of filters, however many subscriptions share them, and one request at a time. It takes up to 10 sets of filters per event type. A failing Redmine and more than 500 matches are handled as in `watch`, and the same changes can be missed.
 
 ## Development
 
