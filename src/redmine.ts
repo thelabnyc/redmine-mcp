@@ -657,11 +657,41 @@ export interface SearchRedmineResult {
     limit: number;
 }
 
+function parseRetryAfter(value: string | null): number | null {
+    if (value === null) {
+        return null;
+    }
+    const ms = /^\d+$/.test(value)
+        ? Number(value) * 1000
+        : Date.parse(value) - Date.now();
+    return Number.isNaN(ms) ? null : Math.max(0, ms);
+}
+
+export class RedmineApiError extends Error {
+    readonly status: number;
+    /** How long Redmine asked callers to wait, on a 429 or 503. */
+    readonly retryAfterMs: number | null;
+
+    constructor(message: string, response: Response) {
+        super(message);
+        this.name = "RedmineApiError";
+        this.status = response.status;
+        this.retryAfterMs =
+            response.status === 429 || response.status === 503
+                ? parseRetryAfter(response.headers.get("retry-after"))
+                : null;
+    }
+}
+
 export class RedmineClient {
     private readonly config: Config;
 
     constructor(config: Config) {
         this.config = config;
+    }
+
+    issueUrl(issueId: number): string {
+        return `${this.config.redmineUrl}/issues/${issueId}`;
     }
 
     /**
@@ -1058,8 +1088,9 @@ export class RedmineClient {
 
         if (!response.ok) {
             const errorDetails = await this.extractErrorDetails(response);
-            throw new Error(
+            throw new RedmineApiError(
                 `Failed to fetch issue ${issueId}: ${response.status} ${response.statusText}${errorDetails}`,
+                response,
             );
         }
 
@@ -1530,6 +1561,7 @@ export class RedmineClient {
 
     async listIssues(
         options: ListIssuesOptions = {},
+        onDate?: (date: string | null) => void,
     ): Promise<ListIssuesResult> {
         if (options.queryId !== undefined) {
             const ignoredFilters = Object.entries({
@@ -1627,10 +1659,13 @@ export class RedmineClient {
 
         if (!response.ok) {
             const errorDetails = await this.extractErrorDetails(response);
-            throw new Error(
+            throw new RedmineApiError(
                 `Failed to fetch issues: ${response.status} ${response.statusText}${errorDetails}`,
+                response,
             );
         }
+
+        onDate?.(response.headers.get("date"));
 
         const data = (await response.json()) as RedmineIssuesListResponse;
         // Redmine ignores filters it does not know, so these would be unfiltered

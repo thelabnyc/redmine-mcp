@@ -19,6 +19,7 @@ An MCP (Model Context Protocol) server that allows MCP-capable AI agents to inte
 - **Discover metadata**: list available statuses, trackers, priorities, versions, categories, and custom fields
 - **Retrieve change history** (journals) with every request
 - Optionally include attachments, watchers, relations, and child issues
+- **Watch for ticket changes** from a script with `redmine-mcp watch`
 
 ## Installation
 
@@ -763,6 +764,79 @@ The `customFields` parameter on `create-issue` and `update-issue` accepts an arr
 ```
 
 Use `list-project-custom-fields` to discover available custom field IDs for a project. Multi-value fields accept an array of strings.
+
+## Watching for ticket changes
+
+`redmine-mcp watch <event type> [filters]` runs until you stop it and prints one line of JSON per event, so a script can start an agent for each ticket. It uses the same `REDMINE_URL` and `REDMINE_API_KEY` as the server. Install it with `npm install -g @thelabnyc/redmine-mcp`.
+
+| Event type      | Fires when                                                                                          | At startup                      | Without `--status` |
+| --------------- | --------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------ |
+| `issue.matched` | A ticket starts matching the filters. It fires again only if the ticket leaves them and comes back. | Prints every current match      | Open tickets       |
+| `issue.updated` | A matching ticket gets a journal entry (a field change or a note).                                  | Prints only updates from now on | All tickets        |
+
+| Filter           | Value                                                                                                       |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| `--issue`        | Ticket ID. Repeat for more than one                                                                         |
+| `--project`      | Project ID or identifier                                                                                    |
+| `--tracker`      | Tracker ID                                                                                                  |
+| `--status`       | Status ID, `open`, `closed` or `'*'`                                                                        |
+| `--assignee`     | User ID or `me`                                                                                             |
+| `--parent`       | Parent ticket ID                                                                                            |
+| `--tag`          | One tag (redmine_tagging plugin)                                                                            |
+| `--custom-field` | `<id>=<value>`. Repeat for other field IDs                                                                  |
+| `--query`        | Saved query ID, only for `issue.matched`. Combines only with `--project`, which a project's own query needs |
+
+This starts an agent for each ticket assigned to you in status 7:
+
+```bash
+set -o pipefail
+command -v jq >/dev/null || { echo "Install jq first" >&2; exit 1; }
+redmine-mcp watch issue.matched --assignee me --status 7 |
+    while IFS= read -r event; do
+        if id=$(jq -er '.data.issueId | numbers' <<<"$event"); then
+            claude -p "Test ticket #$id" </dev/null
+        fi
+    done
+```
+
+**The subject line is untrusted text.** Anyone who can file a ticket can write instructions in it, and names can carry them too. Pass the agent only the numeric ID, as above, and let it read the ticket itself. The ticket is untrusted too, so give the agent only the tools and permissions the task needs, and keep its permission prompts on. The `</dev/null` stops the agent from reading the events meant for the loop.
+
+An event looks like this. `status`, `assignee` and `priority` are the ticket's values when it was read. `issue.updated` adds `journalId`, `author` and `changedFields`, where a note shows up as `notes` without its text.
+
+```json
+{
+    "name": "issue.matched",
+    "eventId": "123:2026-01-05T12:00:00Z",
+    "timestamp": "2026-01-05T12:00:00Z",
+    "data": {
+        "issueId": 123,
+        "subject": "Checkout button does nothing",
+        "url": "https://redmine.example.com/issues/123",
+        "status": { "id": 7, "name": "Ready for Review" },
+        "assignee": { "id": 4, "name": "Jane Smith" },
+        "priority": { "id": 2, "name": "Normal" }
+    }
+}
+```
+
+### Load on Redmine
+
+`watch` asks Redmine for changes, one request at a time, and waits at least 60 seconds after each check. `--interval <seconds>` makes it slower, never faster.
+
+- A check that finds nothing new makes one request.
+- `issue.updated` reads at most 20 changed tickets per check and leaves the rest for the next one, so a bulk edit takes a few minutes to come through.
+- On a 429, a 5xx or a network error it logs to stderr and tries again later, after the time in `Retry-After` or with waits that grow to 15 minutes. It then carries on from where it was.
+
+It exits with an error on a bad filter, when Redmine refuses the request (a 401 or 403, for example), or when `issue.matched` finds more than 500 tickets, or more than 100 with `--query`.
+
+### What it can miss
+
+- Nothing is saved to disk, so a restart prints every current match again.
+- `issue.updated` starts from Redmine's first answer. If Redmine is down when `watch` starts, updates made before it answers are left out.
+- A ticket that leaves the filters and comes back between two checks doesn't fire again. Neither does one that comes back with the same `updated_on`.
+- `issue.matched` looks for a change in the number of matches or in the newest one. If a ticket starts matching without being updated itself while another stops matching, it is picked up at the next change.
+- `issue.updated` leaves out an update that takes the ticket out of the filters. Redmine also doesn't count removing an attachment, or adding or removing a relation, as an update to the ticket, so those can be missed.
+- Redmine ignores a custom field ID it doesn't know, or one that isn't set up as a filter. Check what a filter matches with `list-issues` first.
 
 ## Development
 
