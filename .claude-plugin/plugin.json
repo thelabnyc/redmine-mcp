@@ -1,6 +1,6 @@
 {
     "name": "redmine-mcp",
-    "version": "0.6.0",
+    "version": "0.7.0",
     "description": "Redmine MCP server and portable skill for fetching, creating, updating, searching, and triaging Redmine issues",
     "author": {
         "name": "thelab",

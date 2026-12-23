@@ -2,7 +2,7 @@
     "mcpServers": {
         "redmine": {
             "command": "npx",
-            "args": ["-y", "@thelabnyc/redmine-mcp@0.6.0"],
+            "args": ["-y", "@thelabnyc/redmine-mcp@0.7.0"],
             "env": {
                 "REDMINE_URL": "${REDMINE_URL}",
                 "REDMINE_API_KEY": "${REDMINE_API_KEY}"

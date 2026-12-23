@@ -30,7 +30,7 @@ npm install @thelabnyc/redmine-mcp
 Most MCP hosts can run the published server directly with `npx`:
 
 ```bash
-npx -y @thelabnyc/redmine-mcp@0.6.0
+npx -y @thelabnyc/redmine-mcp@0.7.0
 ```
 
 The server also serves a companion skill, which tells the agent how to use the
@@ -83,7 +83,7 @@ The server speaks MCP protocol revision 2026-07-28 as well as the older ones.
 Most MCP hosts need the same pieces:
 
 - command: `npx`
-- args: `["-y", "@thelabnyc/redmine-mcp@0.6.0"]`
+- args: `["-y", "@thelabnyc/redmine-mcp@0.7.0"]`
 - environment: `REDMINE_URL` and `REDMINE_API_KEY`
 
 The packaged `.mcp.npm.json` uses `${REDMINE_URL}` and
@@ -104,7 +104,7 @@ Create or edit `.claude/settings.json` in your project:
     "mcpServers": {
         "redmine": {
             "command": "npx",
-            "args": ["-y", "@thelabnyc/redmine-mcp@0.6.0"],
+            "args": ["-y", "@thelabnyc/redmine-mcp@0.7.0"],
             "env": {
                 "REDMINE_URL": "https://your-instance.plan.io",
                 "REDMINE_API_KEY": "your-api-key-here"
@@ -123,7 +123,7 @@ Add to `~/.claude.json` to make available across all projects:
     "mcpServers": {
         "redmine": {
             "command": "npx",
-            "args": ["-y", "@thelabnyc/redmine-mcp@0.6.0"],
+            "args": ["-y", "@thelabnyc/redmine-mcp@0.7.0"],
             "env": {
                 "REDMINE_URL": "https://your-instance.plan.io",
                 "REDMINE_API_KEY": "your-api-key-here"
@@ -143,7 +143,7 @@ Add the server to `opencode.json` or `opencode.jsonc`:
     "mcp": {
         "redmine": {
             "type": "local",
-            "command": ["npx", "-y", "@thelabnyc/redmine-mcp@0.6.0"],
+            "command": ["npx", "-y", "@thelabnyc/redmine-mcp@0.7.0"],
             "enabled": true,
             "environment": {
                 "REDMINE_URL": "https://your-instance.plan.io",
